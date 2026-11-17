@@ -22,7 +22,7 @@ In live mode, the resume, job description, and answers are sent to that provider
 
 ## Limits
 
-No voice, video, OCR, accounts, database, saved history, JSON export, language toggle, or report charts. Refreshing the browser clears the session. Team contribution statements are still for the group to add. `PLAN.md` is the scope. `docs/demo-slides.md` is a six-minute demo draft.
+No voice, video, OCR, accounts, database, saved history, JSON export, language toggle, or report charts. Refreshing the browser clears the session. [Team member names and actual contributions to be added by the group]. `PLAN.md` is the scope. `docs/demo-slides.md` is the 6-minute demo script with 2-minute Q&A backup.
 
 | Module | Owns |
 | --- | --- |
@@ -42,4 +42,10 @@ streamlit run app.py
 
 ```bash
 pytest
+```
+
+Build the submission archive (overwrites `project2.zip`; excludes local state and secret files):
+
+```bash
+.venv/bin/python scripts/build_project2_zip.py
 ```
