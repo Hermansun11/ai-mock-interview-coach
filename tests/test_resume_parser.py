@@ -1,0 +1,67 @@
+"""PDF and pasted-text handling."""
+
+from pathlib import Path
+
+from coach.resume_parser import parse_pasted_text, parse_pdf
+from tests.pdf_factory import blank_pdf, encrypted_pdf, text_pdf
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_text_pdf_extracts_words_and_warns_to_review():
+    payload = text_pdf(
+        "Built a weekly SQL dashboard for support tickets.\nDefined an activation metric with product partners."
+    )
+    result = parse_pdf(payload)
+    assert result.error is None
+    assert "SQL dashboard" in result.text
+    assert result.warnings
+    assert any("multi-column" in warning for warning in result.warnings)
+
+
+def test_blank_pdf_explains_missing_text():
+    result = parse_pdf(blank_pdf())
+    assert result.text == ""
+    assert result.error is not None
+    assert "no extractable text" in result.error.lower()
+
+
+def test_encrypted_pdf_asks_for_paste():
+    result = parse_pdf(encrypted_pdf())
+    assert result.error is not None
+    assert "encrypted" in result.error.lower()
+
+
+def test_corrupt_and_empty_files_are_unreadable():
+    corrupt = parse_pdf(b"this is not a pdf")
+    empty = parse_pdf(b"")
+    assert corrupt.error is not None and "could not be read" in corrupt.error.lower()
+    assert empty.error is not None and "could not be read" in empty.error.lower()
+
+
+def test_empty_paste_is_an_error_and_short_paste_warns():
+    empty = parse_pasted_text(" \n\t")
+    assert empty.error is not None
+    assert "empty" in empty.error.lower()
+    short = parse_pasted_text("Too short to be a resume.")
+    assert short.error is None
+    assert short.warnings
+    long_text = "Built a weekly SQL dashboard for support tickets and explained the backlog trend."
+    assert len(long_text) >= 80
+    ok = parse_pasted_text(long_text)
+    assert ok.error is None
+    assert ok.text == long_text
+    assert ok.warnings == []
+
+
+def test_committed_failure_samples_fail_and_sample_pdfs_extract():
+    empty_paste = parse_pasted_text((ROOT / "samples" / "failure_empty_paste.txt").read_text(encoding="utf-8"))
+    unreadable = parse_pdf((ROOT / "samples" / "failure_unreadable.pdf").read_bytes())
+    empty_pdf = parse_pdf((ROOT / "samples" / "failure_empty.pdf").read_bytes())
+    analyst = parse_pdf((ROOT / "samples" / "data_analyst_resume.pdf").read_bytes())
+    engineer = parse_pdf((ROOT / "samples" / "software_engineer_resume.pdf").read_bytes())
+    assert empty_paste.error is not None
+    assert unreadable.error is not None
+    assert empty_pdf.error is not None
+    assert analyst.error is None and "SQL" in analyst.text
+    assert engineer.error is None and "pytest" in engineer.text

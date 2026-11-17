@@ -1,0 +1,5 @@
+Data Analyst
+
+Write SQL against the warehouse, define metrics with product managers, and present findings in Tableau.
+Required skills: SQL, stakeholder communication, and Apache Spark for large event logs.
+The analyst will also explain tradeoffs in metric definitions to product partners.

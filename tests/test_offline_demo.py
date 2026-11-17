@@ -1,0 +1,104 @@
+"""Offline demo rules. These tests must not call a network."""
+
+from pathlib import Path
+
+from coach.interview import Stage, Transition
+from coach.offline_demo import OFFLINE_BANNER, build_offline_decision, build_offline_plan, build_offline_report
+from coach.feedback import export_markdown
+from coach.interview import InterviewController
+from coach.text_rules import word_count
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _read(name: str) -> str:
+    return (ROOT / "samples" / name).read_text(encoding="utf-8")
+
+
+def test_banner_does_not_pretend_to_be_live():
+    assert "Offline demo" in OFFLINE_BANNER
+    assert "not live model" in OFFLINE_BANNER
+
+
+def test_no_jd_uses_a_labeled_generic_template():
+    resume = _read("data_analyst_resume.txt")
+    plan = build_offline_plan(resume, "Data Analyst", "")
+    assert plan.competency_source == "generic_template"
+    assert plan.role_competencies[0] == "Generic competency template"
+    assert all(question.text.startswith("Generic competency template:") for question in plan.questions)
+    assert all(not question.is_hypothetical for question in plan.questions)
+
+
+def test_missing_jd_skill_becomes_one_hypothetical_question():
+    analyst = build_offline_plan(_read("data_analyst_resume.txt"), "Data Analyst", _read("data_analyst_jd.txt"))
+    engineer = build_offline_plan(
+        _read("software_engineer_resume.txt"),
+        "Software Engineer",
+        _read("software_engineer_jd.txt"),
+    )
+    assert analyst.questions[2].is_hypothetical
+    assert analyst.questions[2].text.startswith("Hypothetical:")
+    assert "Spark" in analyst.questions[2].text
+    assert analyst.questions[2].experience_based is False
+    assert "percent" in analyst.questions[0].resume_evidence.lower()
+    assert engineer.questions[2].is_hypothetical
+    assert "Kubernetes" in engineer.questions[2].text
+    assert analyst.competency_source == "job_description"
+    custom = build_offline_plan(_read("data_analyst_resume.txt"), "Product Analyst", "")
+    assert custom.competency_source == "generic_template"
+    assert len(custom.questions) == 3
+
+
+def test_offline_flow_skips_a_sufficient_answer_and_exports_a_labeled_report():
+    resume = _read("data_analyst_resume.txt")
+    jd = _read("data_analyst_jd.txt")
+    controller = InterviewController()
+    controller.set_offline(True)
+    controller.confirm_materials(resume, "Data Analyst", jd)
+    controller.set_plan(build_offline_plan(resume, "Data Analyst", jd))
+
+    controller.submit_answer("I built it.")
+    decision = build_offline_decision(controller)
+    assert decision.should_follow_up is True
+    assert controller.resolve_answer(decision) == Transition.FOLLOW_UP
+    assert controller.state.question_index == 0
+
+    sufficient = (
+        "I owned the weekly ticket pull because the team needed a stable number, "
+        "so I filtered 90 days and the open backlog moved from 100 tickets to 82 tickets."
+    )
+    assert word_count(sufficient) >= 28
+    controller.submit_answer(sufficient)
+    decision = build_offline_decision(controller)
+    assert decision.should_follow_up is False
+    assert controller.resolve_answer(decision) == Transition.NEXT_QUESTION
+
+    controller.submit_answer(sufficient)
+    decision = build_offline_decision(controller)
+    assert decision.should_follow_up is False
+    controller.resolve_answer(decision)
+
+    controller.submit_answer("I do not have experience with Spark.")
+    decision = build_offline_decision(controller)
+    assert decision.user_lacks_experience is True
+    assert decision.should_follow_up is False
+    assert controller.resolve_answer(decision) == Transition.REPORT
+
+    controller.set_report(build_offline_report(controller))
+    state = controller.state
+    assert state.stage == Stage.DONE
+    assert state.report is not None
+    assert state.report.generation_mode == "offline_demo"
+    assert "[add the actual metric]" in state.report.model_improved_answer
+    by_id = {item.question_id: item for item in state.report.question_feedback}
+    assert by_id["Q1"].star is not None
+    assert by_id["Q3"].star is None
+    markdown = export_markdown(
+        role=state.role,
+        job_description=state.job_description,
+        plan=state.plan,
+        answers=state.answers,
+        report=state.report,
+    )
+    assert "not by a live model" in markdown
+    assert 3 <= len(state.answers) <= 6
