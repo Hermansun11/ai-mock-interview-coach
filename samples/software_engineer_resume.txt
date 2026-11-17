@@ -1,0 +1,16 @@
+Candidate sample, Software Engineer
+
+Summary
+Backend engineer who ships small Python services and documents how to operate them.
+
+Experience
+Payments API, 2022-2025
+Designed a Python FastAPI service for refunds and added idempotency keys so retries did not double-charge customers.
+Raised pytest coverage on the refund path from 41 percent to 86 percent after a production incident.
+Led code review for two junior developers and wrote a short runbook for on-call handoff.
+
+Skills
+Python, FastAPI, pytest, PostgreSQL, and code review.
+
+Education
+Bachelor's degree in computer science.

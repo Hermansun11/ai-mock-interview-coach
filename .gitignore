@@ -23,3 +23,11 @@ dist/
 Thumbs.db
 .idea/
 .vscode/
+
+# Local runs
+.coverage
+htmlcov/
+.streamlit/cache/
+*.log
+tmp/
+uploads/

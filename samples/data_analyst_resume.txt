@@ -1,0 +1,16 @@
+Candidate sample, Data Analyst
+
+Summary
+Analyst who writes SQL for support operations and explains the numbers to partners who do not write queries.
+
+Experience
+Support operations, 2023-2025
+Built a weekly SQL dashboard for support tickets and cut the open backlog by 18 percent over two quarters.
+Defined an activation metric with product partners and ran an A/B test on the welcome email, lifting 14-day activation from 22 percent to 27 percent.
+Used Python pandas to reconcile invoice exports when the warehouse table and the billing file disagreed.
+
+Skills
+SQL, Python, pandas, Tableau, A/B tests, and written stakeholder updates.
+
+Education
+Bachelor's degree in a quantitative field.

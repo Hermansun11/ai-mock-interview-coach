@@ -1,0 +1,5 @@
+Software Engineer
+
+Build and review backend services in Python, with automated tests and clear pull requests.
+Required: Python, pytest, and Kubernetes for deploying services.
+The engineer will explain design tradeoffs during code review.
