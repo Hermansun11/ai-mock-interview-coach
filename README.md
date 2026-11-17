@@ -12,7 +12,7 @@ Scores are practice feedback. They are not a hiring recommendation and do not es
 
 Offline demo mode runs the full flow with no API key. Its questions, follow-ups, and scores are local rules. The screen and the report say they are offline demo output, not live model generation.
 
-Live mode calls one OpenAI-compatible chat endpoint. Set `LLM_API_KEY` or `OPENAI_API_KEY`. Optional settings are `LLM_BASE_URL`, `LLM_MODEL`, `LLM_TIMEOUT_SECONDS`, and `LLM_MAX_RETRIES`. Use environment variables or `.streamlit/secrets.toml`. Copy `.env.example` or `.streamlit/secrets.toml.example`. Do not commit real keys.
+Live mode calls one OpenAI-compatible chat endpoint. Set `LLM_API_KEY` or `OPENAI_API_KEY`. Optional settings are `LLM_BASE_URL`, `LLM_MODEL`, `LLM_TIMEOUT_SECONDS`, and `LLM_MAX_RETRIES`. Use environment variables or `.streamlit/secrets.toml`. Copy `.env.example` or `.streamlit/secrets.toml.example`. A DeepSeek example is in those files: `LLM_BASE_URL=https://api.deepseek.com` and `LLM_MODEL=deepseek-flash`. Do not commit real keys.
 
 Live submissions send resumes, JDs, and answers to the provider. The app holds them in-session, without disk storage. Use the anonymized files in `samples/` for class. Reruns make no model calls. Retry failures without losing answers.
 
