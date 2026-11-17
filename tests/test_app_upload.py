@@ -26,3 +26,22 @@ def test_changed_pdf_bytes_refresh_preview_and_unchanged_bytes_keep_edits(monkey
     app._load_uploaded_pdf(b"PDF other")
     assert session.resume_draft == "other resume"
     assert parser.call_count == 2
+
+
+def test_progress_tracks_main_questions_followup_and_report():
+    from app import interview_progress
+    from coach.interview import InterviewController, Stage
+    from tests.support import started
+
+    assert interview_progress(InterviewController())[0] == 0
+    controller = started()
+    assert "question 1 of 3" in interview_progress(controller)[1]
+    controller.state.question_index = 1
+    controller.state.pending_followup = object()
+    fraction, label = interview_progress(controller)
+    assert fraction == 1 / 3
+    assert "question 2 of 3 · follow-up" in label
+    controller.state.stage = Stage.REPORT_GENERATION
+    assert interview_progress(controller)[0] == 1
+    controller.state.stage = Stage.DONE
+    assert "Report ready" in interview_progress(controller)[1]

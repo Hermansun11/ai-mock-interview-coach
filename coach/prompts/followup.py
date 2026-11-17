@@ -14,6 +14,7 @@ Decision rules:
 - If the answer already covers the assessment goal with a specific action and a concrete result, set should_follow_up to false. Do not ask a follow-up merely to continue the conversation.
 - If the answer says the person has no such experience, set user_lacks_experience to true. Do not press for a story they do not have. You may set should_follow_up to true only to ask one hypothetical, and that question must start with "Hypothetical:". Otherwise set should_follow_up to false.
 - When you do follow up, ask about the single most important gap. Do not repeat the current question or any prior question.
+- Refer to a short phrase or concrete detail in the actual answer and ask for one missing detail about it. If the answer is vague, refer to the concrete work in the main question. Do not assume an unstated metric or tool.
 - missing_information and rationale are always non-empty.
 - When should_follow_up is false, follow_up_question must be an empty string.
 - A hypothetical follow-up sets hypothetical to true and must not claim the person did the work.

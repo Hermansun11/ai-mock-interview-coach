@@ -102,3 +102,29 @@ def test_offline_flow_skips_a_sufficient_answer_and_exports_a_labeled_report():
     )
     assert "not by a live model" in markdown
     assert 3 <= len(state.answers) <= 6
+
+
+def test_followup_quotes_answer_and_feedback_cites_exact_saved_text():
+    controller = InterviewController()
+    resume = _read("data_analyst_resume.txt")
+    controller.confirm_materials(resume, "Data Analyst", "")
+    controller.set_plan(build_offline_plan(resume, "Data Analyst", ""))
+    assert controller.state.plan.questions[2].resume_evidence in controller.state.plan.questions[2].text
+    controller.submit_answer("I used a cohort query.")
+    decision = build_offline_decision(controller)
+    assert "I used a cohort query." in decision.follow_up_question
+    controller.resolve_answer(decision)
+    controller.submit_answer("I checked 25 records.")
+    controller.resolve_answer(build_offline_decision(controller))
+    for _ in range(2):
+        controller.submit_answer("I do not have experience with this.")
+        controller.resolve_answer(build_offline_decision(controller))
+        if controller.state.pending_followup:
+            controller.submit_answer("I would inspect a small sample first.")
+            controller.resolve_answer(build_offline_decision(controller))
+    report = build_offline_report(controller)
+    for item in report.question_feedback:
+        for row in item.dimensions:
+            answer = next(a for a in controller.state.answers if a.id == row.answer_id)
+            assert "Excerpt: " + " ".join(answer.answer_text.split())[:160] in row.evidence
+    assert "cohort query" not in report.question_feedback[0].dimensions[0].evidence

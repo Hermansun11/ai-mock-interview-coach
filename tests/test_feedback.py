@@ -66,3 +66,17 @@ def test_markdown_export_labels_limits_and_keeps_answers():
     assert "STAR is not applied" in markdown
     assert "STAR is included" in markdown
     assert state.stage == Stage.DONE
+
+
+def test_dimension_chart_averages_only_assessed_scores():
+    from coach.feedback import dimension_chart_data
+
+    report = sample_report(reasoning_abstain=True)
+    data = dimension_chart_data(report)
+    assert list(data) == ["Relevance", "Specificity and evidence", "Logic and clarity", "Reasoning and reflection"]
+    assert data["Relevance"] == 3
+    assert data["Reasoning and reflection"] == 3
+    for item in report.question_feedback:
+        for row in item.dimensions:
+            row.cannot_fully_assess = True
+    assert all(value is None for value in dimension_chart_data(report).values())

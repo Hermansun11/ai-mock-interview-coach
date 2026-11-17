@@ -13,7 +13,8 @@ Scoring rules:
 - Cover Q1, Q2, and Q3. For each, include exactly these dimensions once: relevance, specificity, logic, reasoning.
 - Each dimension is an integer from 1 to 5, or cannot be fully assessed.
 - Anchors: 1 means clearly off-topic. 3 means the answer basically responds but is thin on detail. 5 means it is clear, complete, and well evidenced.
-- Every dimension needs the answer_id it refers to, evidence grounded in that answer, and one actionable suggestion.
+- Every dimension needs the answer_id it refers to, a short verbatim excerpt from that exact answer plus an explanation of what it shows or leaves missing, and one actionable suggestion tied to that detail. Do not cite a follow-up id for words only present in the main answer.
+- Strengths and weaknesses must discuss the submitted answer, not merely repeat rubric labels. Distinguish resume claims from facts actually stated in the answer.
 - If the answer does not contain enough to judge a dimension, set cannot_fully_assess to true and score to null. Do not invent precision.
 - relevance: did the answer address the question and the competency.
 - specificity: did it give personal action, method, and result.
