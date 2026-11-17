@@ -18,7 +18,7 @@ from coach.schemas import (
     QuestionFeedback,
     StarAnalysis,
 )
-from coach.text_rules import lacks_experience, word_count
+from coach.text_rules import excerpt, lacks_experience, word_count
 
 OFFLINE_BANNER = (
     "Offline demo mode. Questions, follow-ups, and scores on this screen are "
@@ -186,7 +186,7 @@ def build_offline_decision(controller: InterviewController) -> FollowUpDecision:
         should_follow_up=True,
         missing_information="The answer does not yet include both the method and a measured result.",
         follow_up_question=(
-            f'You said "{" ".join(answer.split())[:120]}" about {question.target_competency}. '
+            f'You said "{excerpt(answer, 120)}" about {question.target_competency}. '
             "Which step did you own, and how would you check its result? "
             "If you do not have the number, say what you would measure."
         ),
@@ -216,7 +216,7 @@ def build_offline_report(controller: InterviewController) -> FeedbackReport:
         if question.experience_based and not question.is_hypothetical and not denied:
             star = _star_from_answer(combined)
         strengths, weaknesses = _notes(dimensions, denied, question.is_hypothetical)
-        strengths.append(f'Saved evidence from {cited.id}: "{" ".join(cited.answer_text.split())[:160]}".')
+        strengths.append(f'Saved evidence from {cited.id}: "{excerpt(cited.answer_text, 160)}".')
         feedback.append(
             QuestionFeedback(
                 question_id=question.id,
@@ -262,20 +262,28 @@ def _evidence_spans(resume: str) -> list[str]:
     """Prefer substantial resume lines over titles when choosing quotes."""
     substantial: list[str] = []
     fallback: list[str] = []
+    experience: set[str] = set()
+    in_experience = False
     for line in resume.splitlines():
         collapsed = " ".join(line.split())
-        if len(collapsed) < 20 or _HEADING.match(collapsed):
+        if _HEADING.match(collapsed):
+            in_experience = collapsed.lower() in {"experience", "work experience"}
+            continue
+        if len(collapsed) < 20:
             continue
         bucket = substantial if len(collapsed) >= 40 else fallback
-        bucket.append(collapsed[:300])
+        span = excerpt(collapsed, 300)
+        bucket.append(span)
+        if in_experience:
+            experience.add(span)
     if len(substantial) >= 2:
-        substantial.sort(key=lambda line: (bool(re.search(r"\d", line)), len(line)), reverse=True)
+        substantial.sort(key=lambda line: (line in experience, bool(re.search(r"\d", line)), len(line)), reverse=True)
         return substantial
     if substantial or fallback:
         return substantial + fallback
     blob = " ".join(resume.split())
     sentences = [part.strip() for part in re.split(r"(?<=[.])\s+", blob) if len(part.strip()) >= 20]
-    return [part[:300] for part in sentences]
+    return [excerpt(part, 300) for part in sentences]
 
 
 def _first_missing_skill(resume: str, job_description: str) -> str | None:
@@ -303,7 +311,7 @@ def _score_dimensions(answer: str, answer_id: str, denied: bool) -> list[Dimensi
     count = word_count(answer)
     has_number = bool(re.search(r"\d", answer))
     has_reason = bool(re.search(r"\b(because|so that|trade-?off|instead|in order to)\b", answer, re.I))
-    snippet = " ".join(answer.split())[:160] or "(empty answer)"
+    snippet = excerpt(answer, 160) or "(empty answer)"
 
     def row(dimension: DimensionName, score: int | None, abstain: bool, evidence: str, suggestion: str) -> DimensionScore:
         return DimensionScore(

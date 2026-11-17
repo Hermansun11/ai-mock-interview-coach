@@ -26,3 +26,17 @@ def lacks_experience(text: str) -> bool:
 
 def word_count(text: str) -> int:
     return len(re.findall(r"\S+", text or ""))
+
+
+def excerpt(text: str, limit: int) -> str:
+    """Collapse whitespace and truncate at a sentence or whole-word boundary."""
+    collapsed = " ".join(text.split())
+    if len(collapsed) <= limit:
+        return collapsed
+    prefix = collapsed[:max(0, limit - 1)]
+    sentences = list(re.finditer(r"[.!?](?=\s)", prefix))
+    if sentences:
+        prefix = prefix[:sentences[-1].end()]
+    elif len(prefix) < len(collapsed) and not collapsed[len(prefix)].isspace():
+        prefix = prefix.rsplit(" ", 1)[0] if " " in prefix else ""
+    return prefix.rstrip() + "…"

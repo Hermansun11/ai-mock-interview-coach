@@ -68,7 +68,7 @@ without pressing again.
 
 ## 4. Evidence and report · 2:55–3:40 (45 seconds)
 
-**Do:** point out question progress and the score chart; show one dimension's answer reference and suggestion, the transcript,
+**Do:** point out question progress and the numeric dimension scores; show one dimension's answer reference and suggestion, the transcript,
 Q1's STAR notes, and Q3's absence of STAR. Point to the single revised answer and
 its `[add the actual metric]` placeholder. Click **Download Markdown report**.
 

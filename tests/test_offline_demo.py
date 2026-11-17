@@ -6,7 +6,7 @@ from coach.interview import Stage, Transition
 from coach.offline_demo import OFFLINE_BANNER, build_offline_decision, build_offline_plan, build_offline_report
 from coach.feedback import export_markdown
 from coach.interview import InterviewController
-from coach.text_rules import word_count
+from coach.text_rules import excerpt, word_count
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -126,5 +126,28 @@ def test_followup_quotes_answer_and_feedback_cites_exact_saved_text():
     for item in report.question_feedback:
         for row in item.dimensions:
             answer = next(a for a in controller.state.answers if a.id == row.answer_id)
-            assert "Excerpt: " + " ".join(answer.answer_text.split())[:160] in row.evidence
+            assert "Excerpt: " + excerpt(answer.answer_text, 160) in row.evidence
     assert "cohort query" not in report.question_feedback[0].dimensions[0].evidence
+
+
+def test_sample_pdf_plan_quotes_complete_experience_bullets():
+    from coach.resume_parser import parse_pdf
+
+    resume = parse_pdf((ROOT / 'samples/data_analyst_resume.pdf').read_bytes()).text
+    plan = build_offline_plan(resume, 'Data Analyst', '')
+    expected = {
+        'Built a weekly SQL dashboard for support tickets and cut the open backlog by 18 percent over two quarters.',
+        'Defined an activation metric with product partners and ran an A/B test on the welcome email, lifting 14-day activation from 22 percent to 27 percent.',
+        'Used Python pandas to reconcile invoice exports when the warehouse table and the billing file disagreed.',
+    }
+    assert set(plan.resume_highlights[:3]) == expected
+    assert all(question.resume_evidence in expected for question in plan.questions if not question.is_hypothetical)
+
+
+def test_excerpt_truncates_only_at_sentence_or_word_boundaries():
+    assert excerpt('A complete sentence. More words follow here.', 30) == 'A complete sentence.…'
+    text = 'Each unusuallylongword stays whole when quoted'
+    shortened = excerpt(text, 28)
+    assert shortened == 'Each unusuallylongword…'
+    assert len(shortened) <= 28
+    assert excerpt('short text', 30) == 'short text'

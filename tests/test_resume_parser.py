@@ -65,3 +65,26 @@ def test_committed_failure_samples_fail_and_sample_pdfs_extract():
     assert empty_pdf.error is not None
     assert analyst.error is None and "SQL" in analyst.text
     assert engineer.error is None and "pytest" in engineer.text
+
+
+def test_sample_pdf_repairs_wrapped_words_and_preserves_sections():
+    result = parse_pdf((ROOT / 'samples/data_analyst_resume.pdf').read_bytes())
+    for phrase in (
+        'cut the open backlog by 18 percent over two quarters',
+        'welcome email, lifting 14-day activation from 22 percent to 27 percent',
+        'the billing file disagreed',
+        'partners who do not write queries',
+    ):
+        assert phrase in result.text
+    for fragment in ('percent ov\n', 'welcome emai\n', '\nl, lifting', '\ner two quarters', '\nile disagreed'):
+        assert fragment not in result.text
+    assert '\nExperience\n' in result.text
+    assert '\nSkills\n' in result.text
+
+
+def test_pdf_normalization_rejoins_hyphenated_continuations():
+    from coach.resume_parser import _normalize_pdf_text
+
+    assert _normalize_pdf_text('Experience\nBuilt a dash-\nboard for partners.\nSkills\nSQL') == (
+        'Experience\nBuilt a dashboard for partners.\nSkills\nSQL'
+    )

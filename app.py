@@ -285,11 +285,11 @@ def _report(controller: InterviewController) -> None:
     st.subheader("Practice dimension scores")
     data = {name: score for name, score in dimension_chart_data(state.report).items() if score is not None}
     if data:
-        st.bar_chart({"Dimension": list(data), "Average score": list(data.values())},
-                     x="Dimension", y="Average score", horizontal=True)
+        for column, (name, score) in zip(st.columns(len(data)), data.items()):
+            column.metric(name, f"{score:.1f}/5")
         st.caption("Average assessed scores, 1–5. Unassessed dimensions are omitted, not scored zero.")
     else:
-        st.caption("No assessed dimension scores to chart.")
+        st.caption("No assessed dimension scores yet.")
     st.markdown(markdown)
 
 
