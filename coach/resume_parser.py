@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from io import BytesIO
+import re
 
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
@@ -18,6 +19,43 @@ _REVIEW_WARNING = (
     "Extracted text can be out of order in multi-column or heavily formatted PDFs. "
     "Review and edit it before you generate questions."
 )
+
+
+_SECTION_HEADING = re.compile(
+    r"^(summary|profile|objective|experience|work experience|professional experience|"
+    r"skills|technical skills|education|projects?|certifications?|awards|publications|languages)$",
+    re.I,
+)
+
+
+def _normalize_pdf_text(text: str) -> str:
+    """Repair wrapped PDF lines while retaining headings and completed entries."""
+    lines: list[str] = []
+    previous_raw = ""
+    for raw in text.splitlines():
+        current = raw.strip()
+        if not current:
+            previous_raw = ""
+            continue
+        continuation = (
+            lines and previous_raw and not _SECTION_HEADING.fullmatch(lines[-1])
+            and not _SECTION_HEADING.fullmatch(current)
+            and not re.match(r"^[•*-]\s", current)
+            and not re.search(r"[.!?:]$", lines[-1])
+            and current[0].islower()
+        )
+        if continuation:
+            if re.search(r"[A-Za-z]-$", lines[-1]) and current[0].isalpha():
+                lines[-1] = lines[-1][:-1] + current
+            elif previous_raw[-1:].isalpha() and current[0].isalpha():
+                # Whitespace at the wrap marks a word boundary in extracted text.
+                lines[-1] += current
+            else:
+                lines[-1] += " " + current
+        else:
+            lines.append(current)
+        previous_raw = raw
+    return "\n".join(lines)
 
 
 def parse_pdf(data: bytes) -> ParseResult:
@@ -57,7 +95,7 @@ def parse_pdf(data: bytes) -> ParseResult:
             error="This file could not be read as a PDF. It may be damaged. Paste the resume text to continue.",
         )
 
-    text = "\n".join(pages).strip()
+    text = _normalize_pdf_text("\n".join(pages))
     if not text:
         return ParseResult(
             text="",

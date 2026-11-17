@@ -23,6 +23,18 @@ DIMENSION_LABELS = {
 }
 
 
+def dimension_chart_data(report: FeedbackReport) -> dict[str, float | None]:
+    """Average each dimension across assessed questions; missing is never zero."""
+    result = {}
+    for name in DIMENSION_ORDER:
+        scores = [
+            row.score for item in report.question_feedback for row in item.dimensions
+            if row.dimension == name and not row.cannot_fully_assess and row.score is not None
+        ]
+        result[DIMENSION_LABELS[name]] = round(sum(scores) / len(scores), 2) if scores else None
+    return result
+
+
 def finalize_report(
     report: FeedbackReport,
     *,

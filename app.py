@@ -11,7 +11,7 @@ import streamlit as st
 
 from coach.config import LLMSettings, load_dotenv_file, settings_from_env
 from coach.errors import LLMConfigError, explain_error
-from coach.feedback import export_markdown
+from coach.feedback import dimension_chart_data, export_markdown
 from coach.interview import InterviewController, Stage
 from coach.llm_client import LLMClient
 from coach.offline_demo import (
@@ -62,6 +62,8 @@ def main() -> None:
         st.error(controller.state.error)
 
     stage = controller.state.stage
+    fraction, label = interview_progress(controller)
+    st.progress(fraction, text=label)
     if stage in {Stage.MATERIALS, Stage.PLAN_GENERATION}:
         _materials(controller)
     elif stage == Stage.WAITING_FOR_ANSWER:
@@ -80,6 +82,19 @@ def main() -> None:
         _transcript(controller)
     elif stage == Stage.DONE and controller.state.report is not None:
         _report(controller)
+
+
+def interview_progress(controller: InterviewController) -> tuple[float, str]:
+    state = controller.state
+    if state.stage in {Stage.MATERIALS, Stage.PLAN_GENERATION}:
+        return 0.0, "Setup · confirm materials and generate questions"
+    if state.stage in {Stage.REPORT_GENERATION, Stage.DONE}:
+        label = "Report ready" if state.stage == Stage.DONE else "Preparing report"
+        return 1.0, f"{label} · 3 of 3 main questions completed"
+    suffix = " · follow-up" if state.pending_followup is not None else ""
+    if state.stage == Stage.ANSWER_ANALYSIS:
+        suffix += " · answer saved, awaiting analysis"
+    return state.question_index / 3, f"Interview · question {state.question_index + 1} of 3{suffix}"
 
 
 def _init_state() -> None:
@@ -267,6 +282,14 @@ def _report(controller: InterviewController) -> None:
         mime="text/markdown",
         type="primary",
     )
+    st.subheader("Practice dimension scores")
+    data = {name: score for name, score in dimension_chart_data(state.report).items() if score is not None}
+    if data:
+        for column, (name, score) in zip(st.columns(len(data)), data.items()):
+            column.metric(name, f"{score:.1f}/5")
+        st.caption("Average assessed scores, 1–5. Unassessed dimensions are omitted, not scored zero.")
+    else:
+        st.caption("No assessed dimension scores yet.")
     st.markdown(markdown)
 
 

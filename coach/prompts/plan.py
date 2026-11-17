@@ -19,6 +19,8 @@ Planning rules:
 - If the job description asks for a skill the resume does not show, at most one question may be hypothetical. Its text must start with "Hypothetical:". Set is_hypothetical to true and experience_based to false. resume_evidence must say the resume does not show that work. Never claim the candidate did it.
 - Every question needs a non-empty target_competency and assessment_goal.
 - resume_highlights are short facts taken from the resume.
+- Put the concrete project, tool, decision, or result from resume_evidence into the visible question; do not hide the grounding only in metadata. Ask for one specific action, choice, or measurement rather than a generic competency story.
+- For a hypothetical skill gap, relate the task to a quoted resume project without claiming the missing skill was used.
 - Do not repeat the same question.
 """
 

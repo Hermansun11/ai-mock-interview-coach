@@ -1,12 +1,12 @@
 # AI Mock Interview Coach
 
-Text practice interview for one target role. You confirm a resume, choose Data Analyst, Software Engineer, or a custom role, and may paste a job description. The coach asks three main questions, one at a time. Each main question allows at most one follow-up. A sufficient answer moves on, and a follow-up is not forced. You can review the full transcript and download a Markdown report.
+Text practice interview for one target role. Confirm a resume, choose Data Analyst, Software Engineer, or a custom role, and optionally paste a JD. The coach asks three main questions, one at a time. Each main question allows at most one follow-up. Sufficient answers move on. A progress bar shows the current question and follow-up state. Review the transcript and download a Markdown report.
 
 Questions are tied to a resume quote. If a job description asks for a skill the resume does not show, one question may be marked hypothetical. It does not claim you did that work. With no job description, the coach uses a labeled generic competency template for the role.
 
-The report scores four practice dimensions from 1 to 5: relevance, specificity and evidence, logic and clarity, and reasoning and reflection. Each score cites an answer and a suggestion. A dimension with too little evidence is marked cannot be fully assessed and is left out of the overall score, which the program computes. STAR notes appear only for past-experience questions. One revised answer is included for the question that most needs work. Missing facts stay as placeholders such as [add the actual metric].
+The report scores four practice dimensions from 1 to 5: relevance, specificity and evidence, logic and clarity, and reasoning and reflection. Each score cites an answer and a suggestion. An on-screen chart averages assessed scores by dimension; Markdown stays text-only. A dimension with too little evidence is marked cannot be fully assessed and is left out of the overall score, which the program computes. STAR notes appear only for past-experience questions. One revised answer is included for the question that most needs work. Missing facts stay as placeholders such as [add the actual metric].
 
-Scores are practice feedback. They are not a hiring recommendation and do not estimate an offer probability. Fluent wording is not treated as technical correctness. The program, not the model, controls the stage, question order, follow-up limit, and retries.
+Scores are practice feedback. They are not a hiring recommendation and do not estimate an offer probability. Fluent wording is not treated as technical correctness. The program controls stages, order, follow-up limits, and retries.
 
 ## Modes and keys
 
@@ -14,7 +14,11 @@ Offline demo mode runs the full flow with no API key. Its questions, follow-ups,
 
 Live mode calls one OpenAI-compatible chat endpoint. Set `LLM_API_KEY` or `OPENAI_API_KEY`. Optional settings are `LLM_BASE_URL`, `LLM_MODEL`, `LLM_TIMEOUT_SECONDS`, and `LLM_MAX_RETRIES`. Use environment variables or `.streamlit/secrets.toml`. Copy `.env.example` or `.streamlit/secrets.toml.example`. Do not commit real keys.
 
-In live mode, the resume, job description, and answers are sent to that provider when you submit a form. The app keeps them in the current session and does not write them to disk. Use the anonymized files in `samples/` for class. A rerun does not call the model again. If a step fails, use Retry this step. Saved answers stay in place.
+Live submissions send resumes, JDs, and answers to the provider. The app holds them in-session, without disk storage. Use the anonymized files in `samples/` for class. Reruns make no model calls. Retry failures without losing answers.
+
+## Deploy
+
+For [Streamlit Community Cloud](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app), select the GitHub repository and branch, with `app.py` as entry point. Dependencies install from `requirements.txt`. Offline mode needs no secrets. For live mode, copy settings from `.streamlit/secrets.toml.example` into Advanced settings → Secrets; `.env.example` lists equivalent local environment settings. Never commit real keys.
 
 ## Samples
 
@@ -22,7 +26,7 @@ In live mode, the resume, job description, and answers are sent to that provider
 
 ## Limits
 
-No voice, video, OCR, accounts, database, saved history, JSON export, language toggle, or report charts. Refreshing the browser clears the session. [Team member names and actual contributions to be added by the group]. `PLAN.md` is the scope. `docs/demo-slides.md` is the 6-minute demo script with 2-minute Q&A backup.
+No voice, video, OCR, accounts, database, saved history, JSON export, language toggle. Refreshing the browser clears the session. [Team member names and actual contributions to be added by the group]. See `PLAN.md` for scope and `docs/demo-slides.md` for the 6-minute demo and Q&A.
 
 | Module | Owns |
 | --- | --- |
@@ -44,7 +48,7 @@ streamlit run app.py
 pytest
 ```
 
-Build the submission archive (overwrites `project2.zip`; excludes local state and secret files):
+Build `project2.zip` (excludes local state and secrets):
 
 ```bash
 .venv/bin/python scripts/build_project2_zip.py
