@@ -1,0 +1,48 @@
+"""The submission is reproducible and excludes local state and secret files."""
+
+from pathlib import Path
+from zipfile import ZipFile
+
+import pytest
+
+from scripts.build_project2_zip import FILES, ROOT, build_archive
+
+
+def test_submission_allowlist_and_reproducibility(tmp_path):
+    for name in FILES:
+        target = tmp_path / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((ROOT / name).read_bytes())
+    included = [
+        "coach/module.py", "tests/test_module.py", "samples/resume.pdf",
+        "samples/failure.txt", "docs/demo-slides.md", "scripts/build_project2_zip.py",
+    ]
+    excluded = [
+        ".env", ".env.local", ".streamlit/secrets.toml", ".git/config",
+        ".venv/lib/module.py", "venv/lib/module.py", "coach/__pycache__/module.py",
+        "tests/.pytest_cache/test.py", "docs/.DS_Store", "docs/.vscode/settings.md",
+        "samples/credentials.txt", "samples/secrets.txt", "samples/.env.txt",
+        "samples/private_key.txt", "samples/cache/resume.txt", "coach/run.log",
+        "project2.zip", "docs/notes.md~",
+    ]
+    for name in included + excluded:
+        target = tmp_path / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("fixture", encoding="utf-8")
+    output = build_archive(tmp_path)
+    first = output.read_bytes()
+    with ZipFile(output) as archive:
+        assert set(archive.namelist()) == set(FILES) | set(included)
+        assert archive.testzip() is None
+    assert build_archive(tmp_path).read_bytes() == first
+
+
+def test_submission_rejects_symlinks(tmp_path):
+    for name in FILES:
+        target = tmp_path / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("fixture", encoding="utf-8")
+    (tmp_path / "coach").mkdir()
+    (tmp_path / "coach" / "linked.py").symlink_to(tmp_path / "app.py")
+    with pytest.raises(ValueError, match="Symlinks"):
+        build_archive(tmp_path)

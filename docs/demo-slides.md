@@ -1,83 +1,145 @@
-# AI Mock Interview Coach — demo slides
+# AI Mock Interview Coach — 6-minute demo
 
-First draft for a 6-minute in-class demo plus 2 minutes of questions.
-Course: HKUST MSDM5051 Project 2. Submission deadline: 2026-11-23 23:59 Asia/Shanghai.
-Do not assign slides to named teammates in this draft. `PLAN.md` left the roster open.
+HKUST MSDM5051 Project 2 · Demo: 2026-11-24 · Q&A: 2 minutes.
+Submission: `project2.zip`, due 2026-11-23 23:59 Asia/Shanghai.
 
----
+Do not assign slides to named teammates. Keep the roster and contributions open:
+[Team member names and actual contributions to be added by the group]
 
-## 1. What the tool is
-
-A text mock interview grounded in the candidate's resume.
-
-- Upload a text PDF or paste the resume, then edit the extracted text.
-- Choose Data Analyst, Software Engineer, or a custom role. A job description is optional.
-- Answer three main questions. At most one follow-up each.
-- Download a Markdown practice report.
-
-Say out loud whether this run is **offline demo** or **live API**. Offline output is local rules, not a live model.
+Preparation: run `streamlit run app.py`, select **Offline demo**, and open the sample
+text files for copying. Rehearse with these anonymized inputs. Offline questions,
+follow-ups, and scores are local rules, not live model generation. All answers below
+are rehearsal examples, not additional claims about a real candidate. Keep this
+Markdown deck available alongside the browser. The timed sections total 6:00.
 
 ---
 
-## 2. Why the flow is narrow
+## 1. Purpose and boundaries · 0:00–0:35 (35 seconds)
 
-The useful parts are: questions from the resume, one follow-up when the answer is thin, and feedback that cites the answer.
+**Show:** title and offline banner.
 
-Out of this demo: voice, video, OCR, accounts, a database, web search, multi-agent frameworks, history after refresh, JSON export, charts, and a language toggle.
+**Say:** “This is text interview practice for one target role. We confirm a resume,
+answer three main questions with at most one follow-up each, and download feedback.
+Today we use offline demo mode: no API key or network is needed. Scores are practice
+feedback, not hiring recommendations or offer probabilities.”
 
 ---
 
-## 3. Who controls the interview
+## 2. Representative input 1: Data Analyst · 0:35–1:20 (45 seconds)
 
-| Program | Model, live mode only |
+**Do:** upload `samples/data_analyst_resume.pdf`. Show the editable extraction
+preview. Paste `samples/data_analyst_jd.txt` into **Job description (optional)**.
+Keep **Data Analyst** and click **Generate interview plan**.
+
+**Say:** “The resume includes SQL dashboards and an activation experiment. The JD
+asks for Apache Spark, which this resume does not show.” Open **Why this is being
+asked** on Q1 and point to the quoted resume evidence.
+
+Paste fallback for this input: `samples/data_analyst_resume.txt` → **Use pasted text**.
+
+---
+
+## 3. Follow-up and Spark gap · 1:20–2:55 (95 seconds)
+
+**Do:** submit Q1 answer `I built it.` Show the follow-up and saved A1. Submit this
+rehearsal answer to the follow-up:
+
+> I owned the weekly ticket pull because the team needed a stable number, so I
+> filtered 90 days and the open backlog moved from 100 tickets to 82 tickets.
+
+**Say:** “The initial answer lacks detail. Only one follow-up is allowed, and the
+original answer stays in the transcript.”
+
+For Q2, submit:
+
+> I defined the activation metric with product partners because we needed a shared
+> outcome. I chose a 14-day window over daily clicks, and activation moved from
+> 22 percent to 27 percent in the welcome email test.
+
+**Show:** Q3 appears directly, without a forced follow-up on Q2.
+
+**Say:** “This sufficient answer moves on under the offline rules; it does not
+prove technical correctness.” Read Q3's **Hypothetical** label and Spark prompt.
+“This asks how I would approach unfamiliar work, without claiming I used Spark.”
+Submit `I do not have experience with Spark.` Show that the interview finishes
+without pressing again.
+
+---
+
+## 4. Evidence and report · 2:55–3:40 (45 seconds)
+
+**Do:** show one dimension's answer reference and suggestion, the transcript,
+Q1's STAR notes, and Q3's absence of STAR. Point to the single revised answer and
+its `[add the actual metric]` placeholder. Click **Download Markdown report**.
+
+**Say:** “The program computes the overall score from assessable dimensions;
+‘cannot be fully assessed’ dimensions are excluded. Unknown facts remain
+placeholders. Both this screen and the report label the output as offline.”
+
+---
+
+## 5. Representative input 2: Software Engineer · 3:40–4:40 (60 seconds)
+
+**Do:** click **Reset interview**. Upload `samples/software_engineer_resume.pdf`
+(or paste `samples/software_engineer_resume.txt` and click **Use pasted text**).
+Select **Software Engineer**. Clear the previous JD; leave it blank. Generate.
+
+**Show:** the **Generic competency template** notice and Q1's evidence about the
+FastAPI refund service and idempotency. This is a new plan for a different resume
+and role. Submit:
+
+> I designed the refund service with idempotency keys because clients retry requests.
+> I chose a stored request key over trusting the client, and I would verify that
+> 2 identical requests produce only 1 refund.
+
+**Show:** progression to Q2. “Without a JD, the template is explicitly labeled;
+the questions still quote this resume.” A second full interview is unnecessary
+within the time limit. Optional rehearsal variant: use
+`samples/software_engineer_jd.txt` to show the Kubernetes hypothetical gap.
+
+---
+
+## 6. Failure recovery and architecture · 4:40–6:00 (80 seconds)
+
+**Do:** reset; upload `samples/failure_empty.pdf`. Read the **no extractable text**
+error. Alternate failure: `samples/failure_unreadable.pdf` gives **could not be
+read as a PDF**. Show the paste box is still usable. Paste
+`samples/software_engineer_resume.txt`, click **Use pasted text**, verify the
+preview, keep **Software Engineer**, clear the JD, and generate a valid plan.
+
+**Say:** “No OCR is included. A failed upload does not block pasted text.”
+
+Display this architecture table for the last 25 seconds:
+
+| Program | Generation |
 | --- | --- |
-| Stage, question order, follow-up quota, end, retry | Read the resume, write questions, spot one gap, write feedback |
-| Overall score from valid 1–5 dimensions | Dimension scores, with an answer id and a suggestion |
-| Strip STAR unless the question is past experience | One revised answer, with placeholders for unknown facts |
+| Stage, question order, one-follow-up quota, retries | Offline: local rules |
+| Validation and overall score | Optional live: one OpenAI-compatible endpoint |
+| Transcript and Markdown export | Questions, follow-up suggestions, dimension feedback |
 
-Streamlit only displays and submits. Business modules do not import it. One OpenAI-compatible client. Pydantic checks the shape. Extra checks require a real resume quote.
-
----
-
-## 4. Demo, minutes 0:00–3:30
-
-1. Point at the offline-demo banner, or say the key is configured for live mode.
-2. Upload `samples/data_analyst_resume.pdf`. Show the extracted text and edit the box if a line looks out of order.
-3. Paste `samples/data_analyst_jd.txt`. It asks for Apache Spark, which the resume does not list.
-4. Generate the plan. On question 1, read the resume quote under "Why this is being asked."
-5. Answer in one short sentence, such as "I built it." Show that a follow-up appears, and that the first answer is already in the record.
-6. Answer question 2 with a baseline and a result. Point out that no second follow-up is forced when the answer is specific.
+**Close:** “Streamlit handles the interface; separate Python modules handle parsing,
+workflow, generation, and feedback. Live mode is optional if a key is configured;
+we are not calling it in this demo. Live inputs go to that provider. Current-session
+text is not saved to disk by the app. Refresh can clear the session.”
 
 ---
 
-## 5. Demo, minutes 3:30–5:20
+## Q&A backup · 6:00–8:00 (up to 2 minutes)
 
-1. Reach the Spark question. Read the **Hypothetical** label. Say that the tool is not claiming this work is on the resume.
-2. Finish the answer. If you want the "no experience" path, say "I do not have experience with Spark" and show that the coach does not keep pressing.
-3. Open the report.
-   - One score names an answer id.
-   - STAR appears on a past-experience question.
-   - STAR is omitted on the hypothetical question.
-   - The single revised answer contains a placeholder such as `[add the actual metric]`.
-4. Download the Markdown file.
-5. Say that the overall score is computed by the program. Dimensions marked "cannot be fully assessed" are excluded.
+Use about 30 seconds per answer; open the relevant screen only if asked.
 
----
+- **Why not follow up every time?** A sufficient answer moves on. The controller
+  enforces one follow-up per main question, including hypothetical follow-ups.
+- **What if a PDF is scanned or broken?** There is no OCR. Show the failure error
+  and paste fallback. `samples/failure_empty_paste.txt` also tests empty text.
+- **Can we trust the scores?** They are practice feedback with answer references.
+  Fluency is not technical correctness; schema checks do not guarantee truth.
+  STAR applies only to past-experience questions.
+- **What if live mode fails, and where do inputs go?** Live mode sends inputs to
+  the configured provider. Saved answers and the question index survive a failed
+  generation step; **Retry this step** retries that step. Do not induce a live
+  failure in class. Stay offline if the key or network is unavailable. The app
+  holds text in the current session; it provides no accounts or persistent history.
 
-## 6. Failure and close, minutes 5:20–6:00
-
-1. Reset. Upload `samples/failure_empty.pdf` or `samples/failure_unreadable.pdf`.
-2. Read the error. The paste box is still there. No interview has started, so there is nothing to lose.
-3. If a live step fails instead, show Retry this step: the saved answer remains, and the question index does not skip.
-4. Close: this is practice feedback, not a hiring recommendation and not an offer probability.
-
-Backup if the network or key fails: stay on offline demo and say so before the first question.
-
----
-
-## 7. What the audience can ask
-
-- Why not ask a follow-up every time? Because a sufficient answer should move on. The quota is one.
-- What if the PDF is a scan? There is no OCR. Paste the text.
-- Are the scores a hiring signal? No. Fluency is not technical correctness.
-- Where do resumes go? Live mode sends the current session to the configured provider. The app does not save them to disk. Offline mode does not call a provider.
+Contribution question: use the group's actual completed roster; until supplied,
+retain [Team member names and actual contributions to be added by the group].

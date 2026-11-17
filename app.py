@@ -3,6 +3,7 @@
 Model calls happen only inside button and form handlers. A rerun does not call the model again.
 """
 
+import hashlib
 import os
 from pathlib import Path
 
@@ -128,6 +129,17 @@ def _offline_selected(controller: InterviewController) -> bool:
     return controller.state.offline
 
 
+def _load_uploaded_pdf(data: bytes) -> None:
+    """Reparse changed bytes even when a replacement keeps its name and size."""
+    signature = hashlib.sha256(data).hexdigest()
+    if st.session_state.get("pdf_signature") != signature:
+        result = parse_pdf(data)
+        st.session_state.pdf_signature = signature
+        st.session_state.pdf_result = result
+        if result.error is None:
+            st.session_state.resume_draft = result.text
+
+
 def _materials(controller: InterviewController) -> None:
     st.subheader("1. Resume")
     st.caption(
@@ -136,13 +148,7 @@ def _materials(controller: InterviewController) -> None:
     )
     upload = st.file_uploader("Text-based PDF", type=["pdf"])
     if upload is not None:
-        signature = (upload.name, upload.size)
-        if st.session_state.get("pdf_signature") != signature:
-            result = parse_pdf(upload.getvalue())
-            st.session_state.pdf_signature = signature
-            st.session_state.pdf_result = result
-            if result.error is None:
-                st.session_state.resume_draft = result.text
+        _load_uploaded_pdf(upload.getvalue())
     pdf_result = st.session_state.get("pdf_result")
     if pdf_result is not None:
         if pdf_result.error:
