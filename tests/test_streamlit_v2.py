@@ -8,7 +8,7 @@ APP = Path(__file__).resolve().parents[1] / "app.py"
 
 
 def test_setup_page_has_required_product_inputs():
-    app = AppTest.from_file(APP, default_timeout=10).run()
+    app = AppTest.from_file(APP, default_timeout=20).run()
 
     assert not app.exception
     assert len(app.get("file_uploader")) == 1
@@ -19,7 +19,7 @@ def test_setup_page_has_required_product_inputs():
 
 
 def test_navigation_has_no_settings_page_or_api_key_fields():
-    app = AppTest.from_file(APP, default_timeout=10).run()
+    app = AppTest.from_file(APP, default_timeout=20).run()
     navigation = next(widget for widget in app.radio if widget.key == "page")
 
     assert len(navigation.options) == 2

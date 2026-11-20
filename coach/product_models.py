@@ -26,7 +26,7 @@ class CandidateProfile(BaseModel):
     resume_filename: str = ""
     company_name: str = Field(min_length=1, max_length=120)
     role_name: str = Field(min_length=1, max_length=160)
-    job_description: str = Field(min_length=20, max_length=30_000)
+    job_description: str = Field(default="", max_length=30_000)
     mode: InterviewMode
 
     @field_validator("resume_text", "company_name", "role_name", "job_description", mode="before")

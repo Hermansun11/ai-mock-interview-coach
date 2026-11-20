@@ -29,6 +29,26 @@ def profile(mode: InterviewMode) -> CandidateProfile:
     )
 
 
+def test_candidate_profile_allows_empty_job_description():
+    candidate = CandidateProfile(
+        resume_text=RESUME,
+        company_name="Example Technology",
+        role_name="Data Analyst",
+        job_description="",
+        mode=InterviewMode.SIMULATION,
+    )
+
+    assert candidate.job_description == ""
+    prompt = build_realtime_instructions(candidate, ResearchBrief(
+        company=candidate.company_name,
+        role=candidate.role_name,
+        summary="Public posts mention SQL cases.",
+        reference_questions=["How do you validate a metric?"],
+    ))
+    assert "No job description was provided" in prompt
+    assert "primary source for role-specific" in prompt
+
+
 def test_docx_resume_extracts_paragraphs_and_tables():
     document = Document()
     document.add_heading("Candidate", 0)
@@ -75,7 +95,8 @@ def test_simulation_and_training_prompts_have_distinct_feedback_rules():
         assert section in simulation
         assert section in training
     assert "P&G Eight Questions" in training
-    assert "Simplified Chinese unless the candidate explicitly asks" in training
+    assert "MUST speak and write in Simplified Chinese" in training
+    assert "Never switch to Arabic, Korean" in training
     assert "How would you validate an activation metric?" in training
     assert "at least two questions derived" in training
 

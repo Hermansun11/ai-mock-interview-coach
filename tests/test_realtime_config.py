@@ -24,6 +24,8 @@ def test_realtime_uses_speaker_safe_vad_and_selected_voice(monkeypatch):
     result = create_realtime_credential(settings, instructions="Interview safely.")
 
     session = resource.payload["session"]
+    assert "所有面试官语音和文字输出必须使用简体中文" in session["instructions"]
+    assert "不得切换到阿拉伯语、韩语" in session["instructions"]
     transcription = session["audio"]["input"]["transcription"]
     assert transcription["model"] == "gpt-4o-mini-transcribe"
     assert transcription["language"] == "zh"

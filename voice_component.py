@@ -106,7 +106,13 @@ export default function(component) {
         if (['failed','closed'].includes(pc.connectionState)) { state('error','连接已中断'); cleanup(); }
       };
       dc = pc.createDataChannel('oai-events'); dc.onmessage = e => { try { onEvent(JSON.parse(e.data)); } catch (_) {} };
-      dc.onopen = () => { state('connected','实时面试进行中'); dc.send(JSON.stringify({type:'response.create', response:{instructions:'Start the interview now with a brief greeting and ask for a self-introduction.'}})); };
+      dc.onopen = () => {
+        state('connected','实时面试进行中');
+        dc.send(JSON.stringify({
+          type:'response.create',
+          response:{instructions:'必须且只能使用简体中文。现在用简体中文简短问候候选人，然后请候选人做自我介绍。禁止使用阿拉伯语、韩语或其他语言。'}
+        }));
+      };
       const offer = await pc.createOffer(); await pc.setLocalDescription(offer);
       const response = await fetch(`https://api.openai.com/v1/realtime/calls?model=${encodeURIComponent(data.model)}`, {method:'POST', body:offer.sdp, headers:{Authorization:`Bearer ${data.client_secret}`,'Content-Type':'application/sdp'}});
       if (!response.ok) throw new Error(`Realtime connection failed (${response.status})`);

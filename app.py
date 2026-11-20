@@ -199,7 +199,12 @@ def _setup_panel() -> None:
         st.markdown('<div class="step"><span class="step-num">02</span>填写目标公司与岗位</div>', unsafe_allow_html=True)
         st.text_input("公司名称", key="company_name", placeholder="例如：腾讯")
         st.text_input("准备面试的岗位", key="role_name", placeholder="例如：数据分析师")
-        st.text_area("岗位 JD", key="job_description", height=220, placeholder="粘贴完整岗位职责和任职要求")
+        st.text_area(
+            "岗位 JD（选填）",
+            key="job_description",
+            height=220,
+            placeholder="粘贴岗位职责和任职要求；留空时将根据岗位名称、简历和公开面经生成问题",
+        )
         st.markdown('<div class="step"><span class="step-num">03</span>选择练习方式</div>', unsafe_allow_html=True)
         st.radio(
             "模式",
@@ -271,7 +276,12 @@ def _save_profile() -> None:
 
 def _research_panel(profile: CandidateProfile) -> None:
     st.divider()
-    _section_header("岗位面试情报", "从牛客、CSDN、掘金和博客园的公开索引中提炼参考主题，所有结论保留来源链接。")
+    subtitle = (
+        "未填写 JD：将以公开面经作为岗位问题的主要参考，并结合简历调整难度。"
+        if not profile.job_description.strip()
+        else "结合岗位 JD 与公开面经提炼参考主题，所有结论保留来源链接。"
+    )
+    _section_header("岗位面试情报", subtitle)
     brief: ResearchBrief | None = st.session_state.research
     if brief is None:
         if st.button("开始检索并整理参考资料", type="primary"):
