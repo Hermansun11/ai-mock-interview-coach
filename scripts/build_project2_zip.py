@@ -5,7 +5,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = (
-    "app.py", "README.md", "requirements.txt", "PLAN.md", "pytest.ini",
+    "app.py", "voice_component.py", "README.md", "requirements.txt", "runtime.txt", "PLAN.md", "pytest.ini",
     ".env.example", ".streamlit/config.toml", ".streamlit/secrets.toml.example", ".gitignore",
 )
 TREES = {

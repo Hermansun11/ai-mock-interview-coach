@@ -1,55 +1,52 @@
 # AI Mock Interview Coach
 
-Text practice interview for one target role. Confirm a resume, choose Data Analyst, Software Engineer, or a custom role, and optionally paste a JD. The coach asks three main questions, one at a time. Each main question allows at most one follow-up. Sufficient answers move on. A progress bar shows the current question and follow-up state. Review the transcript and download a Markdown report.
+A Streamlit product for spoken interview preparation. Users upload a PDF, DOCX, PNG, or JPG resume; enter the target company, role, and job description; and choose Simulation or Training mode.
 
-Questions are tied to a resume quote. If a job description asks for a skill the resume does not show, one question may be marked hypothetical. It does not claim you did that work. With no job description, the coach uses a labeled generic competency template for the role.
+## Product flow
 
-The report scores four practice dimensions from 1 to 5: relevance, specificity and evidence, logic and clarity, and reasoning and reflection. Each score cites an answer and a suggestion. An on-screen chart averages assessed scores by dimension; Markdown stays text-only. A dimension with too little evidence is marked cannot be fully assessed and is left out of the overall score, which the program computes. STAR notes appear only for past-experience questions. One revised answer is included for the question that most needs work. Missing facts stay as placeholders such as [add the actual metric].
+1. **Prepare** — local PDF/DOCX text extraction, or OpenAI vision for image resumes. Users review the extracted text.
+2. **Research** — a server-side Firecrawl key discovers public search metadata from Nowcoder, CSDN, Juejin, and CNBlogs; OpenAI cautiously organizes it. The app does not log in, bypass access controls, or automatically scrape result pages. Sources remain clickable links.
+3. **Interview** — browser microphone audio connects directly to OpenAI Realtime through WebRTC using a short-lived client secret. The long-lived key remains server-side. The flow covers self-introduction, resume details, behavioral questions inspired by the P&G Eight Questions, professional questions, candidate questions, and closing.
+4. **Review** — the Records page keeps the session transcript. Audio is not stored by default.
 
-Scores are practice feedback. They are not a hiring recommendation and do not estimate an offer probability. Fluent wording is not treated as technical correctness. The program controls stages, order, follow-up limits, and retries.
+Simulation mode preserves interview immersion and delays feedback until the end. Training mode asks the voice interviewer to provide one strength, one important gap, and an actionable improvement after every answer, then allows a retry.
 
-## Modes and keys
+## Setup
 
-Offline demo mode runs the full flow with no API key. Its questions, follow-ups, and scores are local rules. The screen and the report say they are offline demo output, not live model generation.
-
-Live mode calls one OpenAI-compatible chat endpoint. Set `LLM_API_KEY` or `OPENAI_API_KEY`. Optional settings are `LLM_BASE_URL`, `LLM_MODEL`, `LLM_TIMEOUT_SECONDS`, and `LLM_MAX_RETRIES`. Use environment variables or `.streamlit/secrets.toml`. Copy `.env.example` or `.streamlit/secrets.toml.example`. A DeepSeek example is in those files: `LLM_BASE_URL=https://api.deepseek.com` and `LLM_MODEL=deepseek-flash`. Do not commit real keys.
-
-Live submissions send resumes, JDs, and answers to the provider. The app holds them in-session, without disk storage. Use the anonymized files in `samples/` for class. Reruns make no model calls. Retry failures without losing answers.
-
-## Deploy
-
-For [Streamlit Community Cloud](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app), select the GitHub repository and branch, with `app.py` as entry point. Dependencies install from `requirements.txt`. Offline mode needs no secrets. For live mode, copy settings from `.streamlit/secrets.toml.example` into Advanced settings → Secrets; `.env.example` lists equivalent local environment settings. Never commit real keys.
-
-## Samples
-
-`samples/` includes a Data Analyst resume and job description, a Software Engineer resume and job description, text PDFs of both resumes, an empty paste, an empty PDF, and an unreadable file.
-
-## Limits
-
-No voice, video, OCR, accounts, database, saved history, JSON export, language toggle. Refreshing the browser clears the session. [Team member names and actual contributions to be added by the group]. See `PLAN.md` for scope and `docs/demo-slides.md` for the 6-minute demo and Q&A.
-
-| Module | Owns |
-| --- | --- |
-| `app.py` | Streamlit forms, display, and download |
-| `coach/resume_parser.py` | PDF text, paste text, and errors |
-| `coach/interview.py` | Stage, order, follow-up quota, retries |
-| `coach/llm_client.py` | API, timeout, limited retries, validation |
-| `coach/feedback.py` | Score rollup and Markdown export |
-| `coach/offline_demo.py` | Labeled offline questions and scores |
+Python 3.12 is recommended.
 
 ```bash
 python -m venv .venv
-source .venv/bin/activate
+# Windows: .venv\Scripts\activate
+# macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 streamlit run app.py
 ```
 
+The deployer configures `OPENAI_API_KEY` and `FIRECRAWL_API_KEY` server-side through environment variables or Streamlit Secrets; end users never see or configure keys. Recommended defaults are `gpt-realtime` for realtime voice and `gpt-5-mini` for research organization and resume vision. Each uncached preparation performs at most four domain-limited searches (up to five results each). Copy `.env.example` or `.streamlit/secrets.toml.example`; never commit real keys.
+
+## Privacy and limitations
+
+Live features send resumes, JDs, research context, and interview content to OpenAI. Use anonymized material and review the provider's data controls. Public interview reports can be incomplete, outdated, or inaccessible behind login walls. The app searches public results only. Browser microphone permission, HTTPS deployment, WebRTC network access, OpenAI model access, and API quota are required. Session records are not a persistent database and disappear when the Streamlit session ends.
+
+## Test and package
+
 ```bash
 pytest
+python scripts/build_project2_zip.py
 ```
 
-Build `project2.zip` (excludes local state and secrets):
+The repository includes two representative resumes/JDs and failure samples. Business logic is under `coach/`; the trusted Streamlit WebRTC component is `voice_component.py`.
 
-```bash
-.venv/bin/python scripts/build_project2_zip.py
-```
+Firecrawl's current Free plan includes 1,000 credits/month. A basic search costs 2 credits for up to 10 results; pricing can change, so check [Firecrawl pricing](https://www.firecrawl.dev/pricing.md). Shared platform credentials require server-side rate limits and spend monitoring before an anonymous production launch.
+
+## Official service references
+
+- [Realtime with WebRTC](https://platform.openai.com/docs/guides/realtime-webrtc)
+- [Web search](https://developers.openai.com/api/docs/guides/tools-web-search)
+- [Images and vision](https://developers.openai.com/api/docs/guides/images-vision)
+- [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
+- [Firecrawl Search](https://docs.firecrawl.dev/features/search)
+- [Firecrawl pricing](https://www.firecrawl.dev/pricing.md)
+
+Team members and actual contributions must be completed before course submission.
