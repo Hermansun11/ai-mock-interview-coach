@@ -105,7 +105,7 @@ class OpenAIProductSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     api_key: str = ""
-    text_model: str = "gpt-4.1"
+    text_model: str = "gpt-5.6-sol"
     realtime_model: str = "gpt-realtime"
     voice: str = "marin"
     base_url: str = "https://api.openai.com/v1"

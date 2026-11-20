@@ -1,4 +1,4 @@
-﻿"""AI Mock Interview Coach — preparation, realtime interview, records, and settings."""
+"""AI Mock Interview Coach — preparation, realtime interview, records, and settings."""
 
 from __future__ import annotations
 
@@ -478,7 +478,7 @@ def _settings() -> OpenAIProductSettings:
         text_model=(
             env.get("OPENAI_TEXT_MODEL", "").strip()
             or st.session_state.openai_secret_text_model.strip()
-            or "gpt-5-mini"
+            or "gpt-5.6-sol"
         ),
         realtime_model=(
             env.get("OPENAI_REALTIME_MODEL", "").strip()

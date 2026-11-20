@@ -23,7 +23,7 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-The deployer configures `OPENAI_API_KEY` and `FIRECRAWL_API_KEY` server-side through environment variables or Streamlit Secrets; end users never see or configure keys. Recommended defaults are `gpt-realtime` for realtime voice and `gpt-5-mini` for research organization and resume vision. Each uncached preparation performs at most four domain-limited searches (up to five results each). Copy `.env.example` or `.streamlit/secrets.toml.example`; never commit real keys.
+The deployer configures `OPENAI_API_KEY` and `FIRECRAWL_API_KEY` server-side through environment variables or Streamlit Secrets; end users never see or configure keys. Recommended defaults are `gpt-realtime` for realtime voice and `gpt-5.6-sol` for research organization, resume vision, and interview review. Each uncached preparation performs at most four domain-limited searches (up to five results each). Copy `.env.example` or `.streamlit/secrets.toml.example`; never commit real keys.
 
 ## Privacy and limitations
 
