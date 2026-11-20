@@ -6,7 +6,6 @@ import hashlib
 import html
 import os
 import random
-import time
 import uuid
 from pathlib import Path
 
@@ -77,7 +76,6 @@ def _init_state() -> None:
         "firecrawl_search_runs": 0,
         "firecrawl_secret_api_key": "",
         "realtime_secret": "",
-        "realtime_secret_expires_at": 0,
         "realtime_model_for_secret": "",
         "interview_voice": "",
         "interview_session_id": "",
@@ -266,7 +264,6 @@ def _save_profile() -> None:
         st.session_state.profile = profile
         st.session_state.research = None
         st.session_state.realtime_secret = ""
-        st.session_state.realtime_secret_expires_at = 0
         st.session_state.interview_session_id = uuid.uuid4().hex
         st.session_state.interview_voice = random.choice(("marin", "cedar", "coral", "sage", "verse", "alloy"))
         st.rerun()
@@ -346,10 +343,10 @@ def _bullet_box(column, title: str, items: list[str]) -> None:
 def _voice_panel(profile: CandidateProfile, research: ResearchBrief) -> None:
     st.divider()
     _section_header("实时语音面试", "自我介绍 → 简历深挖 → 行为问题 → 专业问题 → 候选人提问与结束")
-    if st.session_state.realtime_secret and st.session_state.realtime_secret_expires_at:
-        if time.time() >= st.session_state.realtime_secret_expires_at - 15:
-            st.session_state.realtime_secret = ""
-            st.session_state.realtime_secret_expires_at = 0
+    # The client secret expires after about 10 minutes, but that expiry only
+    # limits creating a new WebRTC connection. Clearing it after the connection
+    # is established would unmount the component and terminate an active
+    # interview on the next transcript rerun.
     if not st.session_state.realtime_secret:
         st.info("语音服务已由平台配置。点击下方按钮准备本次实时面试连接。")
         if st.button("初始化安全语音连接", type="primary"):
@@ -362,7 +359,6 @@ def _voice_panel(profile: CandidateProfile, research: ResearchBrief) -> None:
                 with st.spinner("正在准备语音面试…"):
                     credential = create_realtime_credential(session_settings, instructions=instructions)
                 st.session_state.realtime_secret = credential.value
-                st.session_state.realtime_secret_expires_at = credential.expires_at or int(time.time()) + 540
                 st.session_state.realtime_model_for_secret = credential.model
                 st.rerun()
             except Exception as exc:
@@ -370,15 +366,18 @@ def _voice_panel(profile: CandidateProfile, research: ResearchBrief) -> None:
         return
     session_id = st.session_state.interview_session_id or uuid.uuid4().hex
     st.session_state.interview_session_id = session_id
-    existing = st.session_state.get(f"realtime_interview_{session_id}", {})
+    component_state = st.session_state.get(f"realtime_interview_{session_id}", {})
+    saved_result = component_state.get("result") or {}
     result = realtime_voice_component(
         client_secret=st.session_state.realtime_secret,
         model=st.session_state.realtime_model_for_secret,
-        initial_turns=list(existing.get("turns", []) or []),
+        initial_turns=list(saved_result.get("turns", []) or []),
         key=f"realtime_interview_{session_id}",
     )
-    _sync_component_record(profile, result)
-    st.caption("浏览器拒绝麦克风、企业网络阻止 WebRTC 或模型权限不足时，请检查设置和浏览器站点权限。音频默认不保存。")
+    completed = _result_value(result, "result", None)
+    if completed:
+        _sync_component_record(profile, completed)
+    st.caption("连接建立后可持续完成整场面试；请勿刷新页面或切换导航。浏览器拒绝麦克风或网络阻止 WebRTC 时，连接会中断。音频默认不保存。")
 
 
 def _result_value(result, name: str, default=None):
@@ -416,8 +415,9 @@ def _records_page() -> None:
     records = st.session_state.session_records
     session_id = st.session_state.interview_session_id
     component_state = st.session_state.get(f"realtime_interview_{session_id}", {}) if session_id else {}
-    if component_state.get("turns") and st.session_state.profile:
-        _sync_component_record(st.session_state.profile, component_state)
+    completed = component_state.get("result") or {}
+    if completed.get("turns") and st.session_state.profile:
+        _sync_component_record(st.session_state.profile, completed)
     if not records:
         st.info("还没有面试记录。请先在“AI 面试”中开始一次语音面试。")
         return
@@ -508,7 +508,6 @@ def _reset_preparation() -> None:
     st.session_state.profile = None
     st.session_state.research = None
     st.session_state.realtime_secret = ""
-    st.session_state.realtime_secret_expires_at = 0
     st.session_state.realtime_model_for_secret = ""
     st.session_state.interview_voice = ""
     st.session_state.interview_session_id = ""

@@ -41,7 +41,7 @@ export default function(component) {
   const captions = parentElement.querySelector('#captions');
   const remote = parentElement.querySelector('#remote');
   let pc = null, dc = null, stream = null, stopped = false, connecting = false;
-  let aiPlaying = false, userMuted = false, resumeTimer = null;
+  let aiPlaying = false, userMuted = false, resumeTimer = null, disconnectedTimer = null;
   const turns = Array.isArray(data?.initial_turns) ? [...data.initial_turns] : [];
   for (const turn of turns) renderTurn(turn.speaker === 'candidate' ? '你' : 'AI 面试官', turn.text, null);
   const partials = new Map();
@@ -66,7 +66,9 @@ export default function(component) {
   function saveTurn(speaker, text, event) {
     if (!text || !text.trim()) return;
     const turn = {speaker, text:text.trim(), timestamp:new Date().toISOString(), item_id:event.item_id || event.item?.id || ''};
-    turns.push(turn); setStateValue('turns', [...turns]);
+    // Keep live turns inside the component. Sending every turn to Streamlit
+    // reruns the Python script and unmounts this WebRTC connection.
+    turns.push(turn);
   }
   function microphoneTrack() { return stream?.getAudioTracks?.()[0] || null; }
   function gateMicrophone(blocked) {
@@ -80,6 +82,9 @@ export default function(component) {
     } else if (event.type === 'output_audio_buffer.stopped' || event.type === 'output_audio_buffer.cleared') {
       aiPlaying = false; if (resumeTimer) clearTimeout(resumeTimer);
       resumeTimer = setTimeout(() => gateMicrophone(false), 450);
+    } else if (event.type === 'response.done' || event.type === 'response.cancelled' || event.type === 'response.failed') {
+      aiPlaying = false; if (resumeTimer) clearTimeout(resumeTimer);
+      resumeTimer = setTimeout(() => gateMicrophone(false), 450);
     } else if (event.type === 'conversation.item.input_audio_transcription.delta') {
       const value = (partials.get('u'+id) || '') + (event.delta || ''); partials.set('u'+id, value); renderTurn('你', value, 'u'+id);
     } else if (event.type === 'conversation.item.input_audio_transcription.completed') {
@@ -89,7 +94,11 @@ export default function(component) {
     } else if (event.type === 'response.output_audio_transcript.done') {
       const text = event.transcript || partials.get('a'+id) || ''; renderTurn('AI 面试官', text, 'a'+id); saveTurn('interviewer', text, event); partials.delete('a'+id);
     } else if (event.type === 'error') {
-      state('error', '会话错误：' + (event.error?.message || 'OpenAI Realtime error')); cleanup();
+      const code = event.error?.code || event.error?.type || '';
+      const message = event.error?.message || 'OpenAI Realtime error';
+      const fatal = ['session_expired','invalid_client_secret','authentication_error'].some(x => String(code).includes(x));
+      state(fatal ? 'error' : 'connected', fatal ? ('会话错误：' + message) : ('已忽略单次错误，可继续面试'));
+      if (fatal) cleanup();
     }
   }
   async function connect() {
@@ -99,13 +108,28 @@ export default function(component) {
     try {
       state('connecting', '正在连接并请求麦克风…');
       stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:{ideal:true},noiseSuppression:{ideal:true},autoGainControl:{ideal:true},channelCount:{ideal:1}}});
+      const inputTrack = stream.getAudioTracks()[0];
+      if (inputTrack) inputTrack.onended = () => { state('error','麦克风已断开，请重新开始面试'); cleanup(); };
       pc = new RTCPeerConnection(); stream.getTracks().forEach(track => pc.addTrack(track, stream));
       pc.ontrack = e => { remote.srcObject = e.streams[0]; remote.play().catch(()=>{}); };
       pc.onconnectionstatechange = () => {
-        if (pc.connectionState === 'connected') { connecting = false; state('connected','实时面试进行中'); }
+        if (pc.connectionState === 'connected') {
+          connecting = false; if (disconnectedTimer) clearTimeout(disconnectedTimer); disconnectedTimer = null;
+          state('connected','实时面试进行中');
+        }
+        if (pc.connectionState === 'disconnected') {
+          state('connecting','网络波动，正在尝试恢复…');
+          if (disconnectedTimer) clearTimeout(disconnectedTimer);
+          disconnectedTimer = setTimeout(() => {
+            if (pc && pc.connectionState === 'disconnected') { state('error','连接恢复超时'); cleanup(); }
+          }, 10000);
+        }
         if (['failed','closed'].includes(pc.connectionState)) { state('error','连接已中断'); cleanup(); }
       };
-      dc = pc.createDataChannel('oai-events'); dc.onmessage = e => { try { onEvent(JSON.parse(e.data)); } catch (_) {} };
+      dc = pc.createDataChannel('oai-events');
+      dc.onmessage = e => { try { onEvent(JSON.parse(e.data)); } catch (_) {} };
+      dc.onerror = () => state('connecting','语音通道波动，正在恢复…');
+      dc.onclose = () => { if (!stopped) { state('error','语音通道已关闭'); cleanup(); } };
       dc.onopen = () => {
         state('connected','实时面试进行中');
         dc.send(JSON.stringify({
@@ -124,12 +148,17 @@ export default function(component) {
     if (stopped) return; stopped = true;
     if (dc && dc.readyState === 'open') { try { dc.send(JSON.stringify({type:'response.cancel'})); } catch (_) {} }
     if (dc) dc.close(); if (pc) pc.close(); if (stream) stream.getTracks().forEach(t=>t.stop());
-    if (resumeTimer) clearTimeout(resumeTimer); resumeTimer = null; aiPlaying = false;
+    if (resumeTimer) clearTimeout(resumeTimer); if (disconnectedTimer) clearTimeout(disconnectedTimer);
+    resumeTimer = null; disconnectedTimer = null; aiPlaying = false;
     remote.srcObject = null; pc = null; dc = null; stream = null; connecting = false;
     start.disabled = false; stop.disabled = true; mute.disabled = true;
   }
   start.onclick = () => { stopped = false; connect(); };
-  stop.onclick = () => { cleanup(); state('ended','面试已结束'); setStateValue('ended_at', new Date().toISOString()); };
+  stop.onclick = () => {
+    const endedAt = new Date().toISOString(); cleanup(); state('ended','面试已结束');
+    // Submit the complete transcript exactly once, after WebRTC is closed.
+    setStateValue('result', {turns:[...turns], ended_at:endedAt});
+  };
   mute.onclick = () => {
     if (!stream) return; userMuted = !userMuted; gateMicrophone(aiPlaying);
     mute.textContent = userMuted ? '取消静音' : '静音';
@@ -151,9 +180,8 @@ def realtime_voice_component(
 ):
     return _VOICE_COMPONENT(
         data={"client_secret": client_secret, "model": model, "initial_turns": initial_turns or []},
-        default={"turns": [], "ended_at": ""},
+        default={"result": None},
         key=key,
-        on_turns_change=lambda: None,
-        on_ended_at_change=lambda: None,
+        on_result_change=lambda: None,
         height=430,
     )
