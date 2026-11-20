@@ -51,7 +51,14 @@ def create_realtime_credential(
             "instructions": instructions,
             "audio": {
                 "input": {
-                    "transcription": {"model": "gpt-4o-mini-transcribe"},
+                    "transcription": {
+                        "model": "gpt-4o-mini-transcribe",
+                        "language": "zh",
+                        "prompt": (
+                            "这是一场中文求职面试。请使用简体中文转写普通话；保留常见英文技术词、"
+                            "公司名、产品名和缩写，不要把中文语音识别成阿拉伯语、韩语或其他语言。"
+                        ),
+                    },
                     # Speaker-safe mode: avoid treating the interviewer's own
                     # loudspeaker audio as an intentional barge-in.
                     "turn_detection": {

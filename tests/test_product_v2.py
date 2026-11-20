@@ -75,6 +75,7 @@ def test_simulation_and_training_prompts_have_distinct_feedback_rules():
         assert section in simulation
         assert section in training
     assert "P&G Eight Questions" in training
+    assert "Simplified Chinese unless the candidate explicitly asks" in training
     assert "How would you validate an activation metric?" in training
     assert "at least two questions derived" in training
 

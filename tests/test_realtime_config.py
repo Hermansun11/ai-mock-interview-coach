@@ -24,6 +24,10 @@ def test_realtime_uses_speaker_safe_vad_and_selected_voice(monkeypatch):
     result = create_realtime_credential(settings, instructions="Interview safely.")
 
     session = resource.payload["session"]
+    transcription = session["audio"]["input"]["transcription"]
+    assert transcription["model"] == "gpt-4o-mini-transcribe"
+    assert transcription["language"] == "zh"
+    assert "简体中文" in transcription["prompt"]
     vad = session["audio"]["input"]["turn_detection"]
     assert vad["type"] == "semantic_vad"
     assert vad["eagerness"] == "low"
