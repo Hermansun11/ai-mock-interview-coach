@@ -155,3 +155,11 @@ def test_firecrawl_query_is_bounded_and_role_specific():
     assert '"Example Technology"' in query
     assert '"Data Analyst"' in query
     assert "面经" in query
+
+
+def test_english_prompt_locks_interview_to_english():
+    candidate = profile(InterviewMode.SIMULATION).model_copy(update={"language": "en"})
+    prompt = build_realtime_instructions(candidate, None)
+    assert "MUST speak and write in English" in prompt
+    assert "MUST speak and write in Simplified Chinese" not in prompt
+    assert "Self-introduction" in prompt

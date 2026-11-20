@@ -21,10 +21,30 @@ from coach.openai_service import (
 )
 from coach.product_models import CandidateProfile, InterviewMode, OpenAIProductSettings, ResearchBrief
 from coach.resume_parser import ParseResult, parse_pdf, parse_resume_upload
+from coach.voice_review import LABELS, LABELS_EN, RUBRIC, RUBRIC_EN, export_review_markdown, prepare_transcript, score_summary
 from voice_component import realtime_voice_component
 
 APP_ROOT = Path(__file__).resolve().parent
 PAGES = ("AI 面试", "记录")
+
+
+def _t(zh: str, en: str) -> str:
+    return en if st.session_state.get("ui_language", "zh") == "en" else zh
+
+
+def _language_locked() -> bool:
+    if not st.session_state.realtime_secret:
+        return False
+    session_id = st.session_state.interview_session_id
+    component = st.session_state.get(f"realtime_interview_{session_id}", {}) or {}
+    return not bool(component.get("result"))
+
+
+def _language_changed() -> None:
+    # Do not relabel a completed interview; old records keep their own language.
+    if not st.session_state.realtime_secret and st.session_state.profile is not None:
+        st.session_state.profile = st.session_state.profile.model_copy(update={"language": st.session_state.ui_language})
+        st.session_state.research = None
 
 
 def _html(value: object) -> str:
@@ -39,16 +59,22 @@ def _section_header(title: str, subtitle: str) -> None:
 
 
 def main() -> None:
-    st.set_page_config(page_title="AI 模拟面试助手", page_icon="🎙️", layout="wide")
+    st.set_page_config(page_title="MockMate | AI Interview Coach", page_icon="🎙️", layout="wide")
     _init_state()
     _styles()
     st.sidebar.markdown(
         '<div class="brand"><div class="brand-mark">M</div><div><strong>MockMate</strong><span>AI Interview Coach</span></div></div>',
         unsafe_allow_html=True,
     )
-    page = st.sidebar.radio("功能导航", PAGES, key="page", label_visibility="collapsed")
+    locked = _language_locked()
+    st.sidebar.radio("Language / 语言", ["zh", "en"], format_func=lambda value: "中文" if value == "zh" else "English",
+                     key="ui_language", horizontal=True, disabled=locked, on_change=_language_changed)
+    if locked:
+        st.sidebar.caption(_t("面试进行中，语言已锁定。", "Language is locked during the interview."))
+    page = st.sidebar.radio(_t("功能导航", "Navigation"), PAGES, key="page", label_visibility="collapsed",
+                            format_func=lambda value: _t(value, {"AI 面试": "Interview", "记录": "Records"}[value]))
     st.sidebar.markdown(
-        '<div class="sidebar-note"><span>隐私保护</span><br>简历与记录仅保存在当前会话，音频默认不落盘。</div>',
+        f'<div class="sidebar-note"><span>{_t("隐私保护", "Privacy")}</span><br>{_t("简历与记录仅保存在当前会话，音频默认不落盘。", "Resumes and records stay in this session. Audio is not saved by default.")}</div>',
         unsafe_allow_html=True,
     )
     if page == "AI 面试":
@@ -60,6 +86,7 @@ def main() -> None:
 def _init_state() -> None:
     defaults = {
         "page": "AI 面试",
+        "ui_language": "zh",
         "resume_text": "",
         "resume_result": None,
         "resume_signature": "",
@@ -78,6 +105,7 @@ def _init_state() -> None:
         "realtime_secret": "",
         "realtime_model_for_secret": "",
         "interview_voice": "",
+        "voice_input_mode": "自动语音",
         "interview_session_id": "",
         "session_records": [],
         "interview_reviews": {},
@@ -148,21 +176,22 @@ def _styles() -> None:
 
 def _interview_page() -> None:
     st.markdown(
-        '<div class="hero"><div class="hero-badge">✦ AI 语音面试教练</div><h1>让每一次回答<br>都更接近理想表现</h1><p>结合你的简历、目标岗位与公开面经，打造真实的语音模拟面试，并提供有依据的个性化改进建议。</p></div>',
+        _t('<div class="hero"><div class="hero-badge">✦ AI 语音面试教练</div><h1>让每一次回答<br>都更接近理想表现</h1><p>结合你的简历、目标岗位与公开面经，打造真实的语音模拟面试，并提供有依据的个性化改进建议。</p></div>',
+           '<div class="hero"><div class="hero-badge">✦ AI VOICE INTERVIEW COACH</div><h1>Make every answer<br>more effective</h1><p>Practice a personalized voice interview using your resume, target role, and public interview references.</p></div>'),
         unsafe_allow_html=True,
     )
     profile: CandidateProfile | None = st.session_state.profile
     if profile is None:
         _setup_panel()
         return
-    mode_label = "模拟模式" if profile.mode == InterviewMode.SIMULATION else "训练模式"
+    mode_label = _t("模拟模式", "Simulation") if profile.mode == InterviewMode.SIMULATION else _t("训练模式", "Training")
     st.markdown(
-        f'<div class="profile-strip"><div class="profile-item"><span>目标公司</span><strong>{_html(profile.company_name)}</strong></div>'
-        f'<div class="profile-item"><span>目标岗位</span><strong>{_html(profile.role_name)}</strong></div>'
-        f'<div class="profile-item"><span>面试模式</span><strong>{mode_label}</strong></div></div>',
+        f'<div class="profile-strip"><div class="profile-item"><span>{_t("目标公司", "Company")}</span><strong>{_html(profile.company_name)}</strong></div>'
+        f'<div class="profile-item"><span>{_t("目标岗位", "Role")}</span><strong>{_html(profile.role_name)}</strong></div>'
+        f'<div class="profile-item"><span>{_t("面试模式", "Mode")}</span><strong>{mode_label}</strong></div></div>',
         unsafe_allow_html=True,
     )
-    if st.button("重新填写面试资料"):
+    if st.button(_t("重新填写面试资料", "Start new interview")):
         _reset_preparation()
         st.rerun()
     _research_panel(profile)
@@ -171,14 +200,14 @@ def _interview_page() -> None:
 
 
 def _setup_panel() -> None:
-    _section_header("开始面试准备", "完善三项信息，我们会据此生成更贴近目标岗位的面试体验。")
+    _section_header(_t("开始面试准备", "Prepare your interview"), _t("完善三项信息，我们会据此生成更贴近目标岗位的面试体验。", "Add your details to personalize the interview."))
     left, right = st.columns([1.05, 1], gap="large")
     with left:
-        st.markdown('<div class="step"><span class="step-num">01</span>上传并确认简历</div>', unsafe_allow_html=True)
+        st.markdown(f'<div class="step"><span class="step-num">01</span>{_t("上传并确认简历", "Upload and confirm your resume")}</div>', unsafe_allow_html=True)
         uploaded = st.file_uploader(
-            "支持 PDF、Word（.docx）和图片",
+            _t("支持 PDF、Word（.docx）和图片", "PDF, Word (.docx), or image"),
             type=["pdf", "docx", "png", "jpg", "jpeg"],
-            help="单个文件最大 15MB。图片识别会发送至你配置的 OpenAI API。",
+            help=_t("单个文件最大 15MB。图片识别会发送至你配置的 OpenAI API。", "Maximum 15 MB. Image extraction sends the image to the configured OpenAI API."),
         )
         if uploaded is not None:
             _load_resume_upload(uploaded.getvalue(), uploaded.name)
@@ -190,33 +219,34 @@ def _setup_panel() -> None:
                 st.warning(warning)
             suffix = st.session_state.resume_filename.rsplit(".", 1)[-1].lower()
             if result.needs_vision and suffix in {"png", "jpg", "jpeg"} and not st.session_state.resume_text:
-                if st.button("使用 OpenAI 识别图片简历", type="primary"):
+                if st.button(_t("使用 OpenAI 识别图片简历", "Extract resume image using OpenAI"), type="primary"):
                     _vision_extract()
-        st.text_area("简历文字预览（可编辑）", key="resume_text", height=330)
+        st.text_area(_t("简历文字预览（可编辑）", "Resume text (review and edit)"), key="resume_text", height=330)
     with right:
-        st.markdown('<div class="step"><span class="step-num">02</span>填写目标公司与岗位</div>', unsafe_allow_html=True)
-        st.text_input("公司名称", key="company_name", placeholder="例如：腾讯")
-        st.text_input("准备面试的岗位", key="role_name", placeholder="例如：数据分析师")
+        st.markdown(f'<div class="step"><span class="step-num">02</span>{_t("填写目标公司与岗位", "Enter your target company and role")}</div>', unsafe_allow_html=True)
+        st.text_input(_t("公司名称", "Company"), key="company_name", placeholder=_t("例如：腾讯", "e.g. HSBC"))
+        st.text_input(_t("准备面试的岗位", "Target role"), key="role_name", placeholder=_t("例如：数据分析师", "e.g. Data analyst"))
         st.text_area(
-            "岗位 JD（选填）",
+            _t("岗位 JD（选填）", "Job description (optional)"),
             key="job_description",
             height=220,
-            placeholder="粘贴岗位职责和任职要求；留空时将根据岗位名称、简历和公开面经生成问题",
+            placeholder=_t("粘贴岗位职责和任职要求；留空时将根据岗位名称、简历和公开面经生成问题", "Paste the responsibilities and requirements, or leave blank to use the role and public references."),
         )
-        st.markdown('<div class="step"><span class="step-num">03</span>选择练习方式</div>', unsafe_allow_html=True)
+        st.markdown(f'<div class="step"><span class="step-num">03</span>{_t("选择练习方式", "Choose a practice mode")}</div>', unsafe_allow_html=True)
         st.radio(
-            "模式",
+            _t("模式", "Mode"),
             ["模拟模式", "训练模式"],
             key="interview_mode_label",
             horizontal=True,
             label_visibility="collapsed",
+            format_func=lambda value: _t(value, {"模拟模式": "Simulation", "训练模式": "Training"}[value]),
         )
         if st.session_state.interview_mode_label == "模拟模式":
-            st.markdown('<div class="mode-card"><b>模拟模式</b><br>从自我介绍到结束完整模拟；过程中不提示答案，结束后统一复盘。</div>', unsafe_allow_html=True)
+            st.markdown(_t('<div class="mode-card"><b>模拟模式</b><br>从自我介绍到结束完整模拟；过程中不提示答案，结束后统一复盘。</div>', '<div class="mode-card"><b>Simulation</b><br>Complete the interview without coaching until the review.</div>'), unsafe_allow_html=True)
         else:
-            st.markdown('<div class="mode-card"><b>训练模式</b><br>每次回答后立即指出一个优点、关键不足和改进方法，并可重答。</div>', unsafe_allow_html=True)
+            st.markdown(_t('<div class="mode-card"><b>训练模式</b><br>每次回答后立即指出一个优点、关键不足和改进方法，并可重答。</div>', '<div class="mode-card"><b>Training</b><br>Get immediate coaching after each answer and optionally try again.</div>'), unsafe_allow_html=True)
         st.write("")
-        if st.button("保存资料并搜索面试参考", type="primary", use_container_width=True):
+        if st.button(_t("保存资料并搜索面试参考", "Save details and prepare interview"), type="primary", use_container_width=True):
             _save_profile()
 
 
@@ -240,11 +270,11 @@ def _vision_extract() -> None:
         filename = st.session_state.resume_filename
         suffix = filename.rsplit(".", 1)[-1].lower()
         if suffix not in {"png", "jpg", "jpeg"}:
-            raise ValueError("当前版本的 OpenAI 视觉识别按钮用于 PNG/JPG；扫描 PDF 请转换为图片后上传。")
-        with st.spinner("正在识别图片简历…"):
+            raise ValueError(_t("当前版本的 OpenAI 视觉识别按钮用于 PNG/JPG；扫描 PDF 请转换为图片后上传。", "Image extraction supports PNG/JPG. Convert scanned PDFs to images first."))
+        with st.spinner(_t("正在识别图片简历…", "Extracting resume text…")):
             text = parse_resume_image(settings, data=st.session_state.resume_bytes, filename=filename)
         st.session_state.resume_text = text
-        st.success("识别完成，请检查并修正文字。")
+        st.success(_t("识别完成，请检查并修正文字。", "Extraction complete. Please review and edit the text."))
         st.rerun()
     except Exception as exc:
         st.error(str(exc))
@@ -260,6 +290,7 @@ def _save_profile() -> None:
             role_name=st.session_state.role_name,
             job_description=st.session_state.job_description,
             mode=mode,
+            language=st.session_state.ui_language,
         )
         st.session_state.profile = profile
         st.session_state.research = None
@@ -268,31 +299,31 @@ def _save_profile() -> None:
         st.session_state.interview_voice = random.choice(("marin", "cedar", "coral", "sage", "verse", "alloy"))
         st.rerun()
     except Exception as exc:
-        st.error(f"请检查输入：{exc}")
+        st.error(f"{_t('请检查输入', 'Please check your input')}: {exc}")
 
 
 def _research_panel(profile: CandidateProfile) -> None:
     st.divider()
     subtitle = (
-        "未填写 JD：将以公开面经作为岗位问题的主要参考，并结合简历调整难度。"
+        _t("未填写 JD：将以公开面经作为岗位问题的主要参考，并结合简历调整难度。", "No job description supplied: public interview references and your resume will guide the questions.")
         if not profile.job_description.strip()
-        else "结合岗位 JD 与公开面经提炼参考主题，所有结论保留来源链接。"
+        else _t("结合岗位 JD 与公开面经提炼参考主题，所有结论保留来源链接。", "Use the job description and public references to identify interview topics.")
     )
-    _section_header("岗位面试情报", subtitle)
+    _section_header(_t("岗位面试情报", "Interview research"), subtitle)
     brief: ResearchBrief | None = st.session_state.research
     if brief is None:
-        if st.button("开始检索并整理参考资料", type="primary"):
+        if st.button(_t("开始检索并整理参考资料", "Find and organize interview references"), type="primary"):
             try:
-                with st.spinner("正在检索公开面经并核对来源…"):
+                with st.spinner(_t("正在检索公开面经并核对来源…", "Searching public interview references…")):
                     cache_key = hashlib.sha256(
-                        f"{profile.company_name}\0{profile.role_name}\0{profile.job_description}".encode("utf-8")
+                        f"{profile.company_name}\0{profile.role_name}\0{profile.job_description}\0{profile.language}".encode("utf-8")
                     ).hexdigest()
                     cached = st.session_state.research_cache.get(cache_key)
                     if cached is not None:
                         st.session_state.research = cached
                     else:
                         if st.session_state.firecrawl_search_runs >= 5:
-                            raise RuntimeError("当前会话已达到 5 次 Firecrawl 检索上限，请重新开始会话或稍后再试。")
+                            raise RuntimeError(_t("当前会话已达到 5 次 Firecrawl 检索上限，请重新开始会话或稍后再试。", "This session has reached its limit of five Firecrawl searches."))
                         discovery = search_public_interview_experience(
                             api_key=_firecrawl_api_key(),
                             company=profile.company_name,
@@ -306,28 +337,29 @@ def _research_panel(profile: CandidateProfile) -> None:
                             role=profile.role_name,
                             job_description=profile.job_description,
                             discovered_sources=discovery.sources,
+                            language=profile.language,
                         )
                         st.session_state.research_cache[cache_key] = st.session_state.research
                 st.rerun()
             except Exception as exc:
-                st.error(f"资料检索失败：{exc}")
+                st.error(f"{_t('资料检索失败', 'Research failed')}: {exc}")
         return
     st.markdown(f'<div class="callout">{_html(brief.summary)}</div>', unsafe_allow_html=True)
     a, b, c = st.columns(3)
-    _bullet_box(a, "可能考察主题", brief.likely_topics)
-    _bullet_box(b, "经验帖提及的流程", brief.reported_process)
-    _bullet_box(c, "准备建议", brief.preparation_tips)
+    _bullet_box(a, _t("可能考察主题", "Likely topics"), brief.likely_topics)
+    _bullet_box(b, _t("经验帖提及的流程", "Reported process"), brief.reported_process)
+    _bullet_box(c, _t("准备建议", "Preparation tips"), brief.preparation_tips)
     if brief.reference_questions:
-        with st.expander(f"面经参考问题（{len(brief.reference_questions)}）"):
+        with st.expander(f"{_t('面经参考问题', 'Reference questions')} ({len(brief.reference_questions)})"):
             for index, question in enumerate(brief.reference_questions[:8], start=1):
                 st.markdown(f"**{index}.** {question}")
-            st.caption("AI 面试官会优先参考这些主题，并结合你的简历与 JD 调整措辞和难度。")
+            st.caption(_t("AI 面试官会优先参考这些主题，并结合你的简历与 JD 调整措辞和难度。", "The interviewer uses these topics alongside your resume and job description."))
     if brief.sources:
-        with st.expander(f"参考来源（{len(brief.sources)}）"):
+        with st.expander(f"{_t('参考来源', 'Sources')} ({len(brief.sources)})"):
             for source in brief.sources:
                 st.markdown(f"- [{source.title}]({source.url}) · `{source.domain}`")
     else:
-        st.warning("未获得可验证的公开来源。系统仍可依据简历与 JD 进行面试，但不会把通用问题描述成该公司的真实流程。")
+        st.warning(_t("未获得可验证的公开来源。系统仍可依据简历与 JD 进行面试，但不会把通用问题描述成该公司的真实流程。", "No verifiable sources found. The interview can still use your resume and job description; generic questions are not claimed to be the company’s actual process."))
     st.caption(brief.caveat)
 
 
@@ -335,34 +367,48 @@ def _bullet_box(column, title: str, items: list[str]) -> None:
     with column:
         st.markdown(f"**{title}**")
         if not items:
-            st.caption("暂无可靠信息")
+            st.caption(_t("暂无可靠信息", "No reliable information available"))
         for item in items[:8]:
             st.markdown(f"- {item}")
 
 
 def _voice_panel(profile: CandidateProfile, research: ResearchBrief) -> None:
     st.divider()
-    _section_header("实时语音面试", "自我介绍 → 简历深挖 → 行为问题 → 专业问题 → 候选人提问与结束")
+    _section_header(_t("实时语音面试", "Live voice interview"), _t("自我介绍 → 简历深挖 → 行为问题 → 专业问题 → 候选人提问与结束", "Introduction → Resume → Behavioral → Technical → Your questions"))
     # The client secret expires after about 10 minutes, but that expiry only
     # limits creating a new WebRTC connection. Clearing it after the connection
     # is established would unmount the component and terminate an active
     # interview on the next transcript rerun.
+    st.radio(
+        _t("回答方式", "Answer mode"),
+        ["自动语音", "手动完成回答"],
+        format_func=lambda value: _t(value, {"自动语音": "Automatic", "手动完成回答": "Finish answer manually"}[value]),
+        key="voice_input_mode",
+        horizontal=True,
+        disabled=bool(st.session_state.realtime_secret),
+        help=_t("手动完成回答：面试官说完后自动开始聆听，说完后点击按钮提交。", "Manual mode starts listening after the interviewer speaks. Click Finish answer when ready."),
+    )
     if not st.session_state.realtime_secret:
-        st.info("语音服务已由平台配置。点击下方按钮准备本次实时面试连接。")
-        if st.button("初始化安全语音连接", type="primary"):
+        st.info(_t("语音服务已由平台配置。点击下方按钮准备本次实时面试连接。", "Prepare a secure connection to start your voice interview."))
+        if st.button(_t("初始化安全语音连接", "Initialize secure voice connection"), type="primary"):
             try:
                 instructions = build_realtime_instructions(profile, research)
                 session_settings = _settings().model_copy(
                     update={"voice": st.session_state.interview_voice or random.choice(("marin", "cedar", "coral", "sage", "verse", "alloy"))}
                 )
                 st.session_state.interview_voice = session_settings.voice
-                with st.spinner("正在准备语音面试…"):
-                    credential = create_realtime_credential(session_settings, instructions=instructions)
+                with st.spinner(_t("正在准备语音面试…", "Preparing the voice interview…")):
+                    credential = create_realtime_credential(
+                        session_settings,
+                        instructions=instructions,
+                        push_to_talk=st.session_state.voice_input_mode == "手动完成回答",
+                        language=profile.language,
+                    )
                 st.session_state.realtime_secret = credential.value
                 st.session_state.realtime_model_for_secret = credential.model
                 st.rerun()
             except Exception as exc:
-                st.error(f"无法初始化语音会话：{exc}")
+                st.error(f"{_t('无法初始化语音会话', 'Could not initialize voice session')}: {exc}")
         return
     session_id = st.session_state.interview_session_id or uuid.uuid4().hex
     st.session_state.interview_session_id = session_id
@@ -371,13 +417,15 @@ def _voice_panel(profile: CandidateProfile, research: ResearchBrief) -> None:
     result = realtime_voice_component(
         client_secret=st.session_state.realtime_secret,
         model=st.session_state.realtime_model_for_secret,
+        language=profile.language,
+        push_to_talk=st.session_state.voice_input_mode == "手动完成回答",
         initial_turns=list(saved_result.get("turns", []) or []),
         key=f"realtime_interview_{session_id}",
     )
     completed = _result_value(result, "result", None)
     if completed:
         _sync_component_record(profile, completed)
-    st.caption("连接建立后可持续完成整场面试；请勿刷新页面或切换导航。浏览器拒绝麦克风或网络阻止 WebRTC 时，连接会中断。音频默认不保存。")
+    st.caption(_t("连接建立后可持续完成整场面试；请勿刷新页面或切换导航。浏览器拒绝麦克风或网络阻止 WebRTC 时，连接会中断。音频默认不保存。", "Keep this page open during the interview. Microphone permission and a WebRTC connection are required. Audio is not saved by default."))
 
 
 def _result_value(result, name: str, default=None):
@@ -396,6 +444,8 @@ def _sync_component_record(profile: CandidateProfile, result) -> None:
         "company": profile.company_name,
         "role": profile.role_name,
         "mode": profile.mode.value,
+        "language": profile.language,
+        "job_description": profile.job_description,
         "turns": turns,
         "ended_at": str(_result_value(result, "ended_at", "") or ""),
     }
@@ -409,7 +459,7 @@ def _sync_component_record(profile: CandidateProfile, result) -> None:
 
 def _records_page() -> None:
     st.markdown(
-        '<div class="hero"><div class="hero-badge">✦ 复盘中心</div><h1>面试记录</h1><p>查看完整实时转写、下载记录，并基于你的真实回答生成下一步改善建议。</p></div>',
+        _t('<div class="hero"><div class="hero-badge">✦ 复盘中心</div><h1>面试记录</h1><p>查看完整实时转写、下载记录，并基于你的真实回答生成下一步改善建议。</p></div>', '<div class="hero"><div class="hero-badge">✦ REVIEW CENTER</div><h1>Interview records</h1><p>Review and download transcripts and generate personalized feedback.</p></div>'),
         unsafe_allow_html=True,
     )
     records = st.session_state.session_records
@@ -419,19 +469,19 @@ def _records_page() -> None:
     if completed.get("turns") and st.session_state.profile:
         _sync_component_record(st.session_state.profile, completed)
     if not records:
-        st.info("还没有面试记录。请先在“AI 面试”中开始一次语音面试。")
+        st.info(_t("还没有面试记录。请先在“AI 面试”中开始一次语音面试。", "No records yet. Start a voice interview first."))
         return
     total_turns = sum(len(item.get("turns", [])) for item in records)
     latest = records[-1]
     m1, m2, m3 = st.columns(3)
-    m1.metric("面试次数", len(records))
-    m2.metric("累计对话", f"{total_turns} 轮")
-    m3.metric("最近岗位", latest.get("role", "—"))
+    m1.metric(_t("面试次数", "Interviews"), len(records))
+    m2.metric(_t("累计对话", "Conversation turns"), total_turns)
+    m3.metric(_t("最近岗位", "Latest role"), latest.get("role", "—"))
     st.write("")
     for index, record in enumerate(reversed(records), start=1):
-        with st.expander(f"{record['company']} · {record['role']} · 第 {index} 次", expanded=index == 1):
+        with st.expander(f"{record['company']} · {record['role']} · #{index}", expanded=index == 1):
             for turn in record.get("turns", []):
-                speaker = "你" if turn.get("speaker") == "candidate" else "AI 面试官"
+                speaker = _t("你", "You") if turn.get("speaker") == "candidate" else _t("AI 面试官", "AI interviewer")
                 st.markdown(f"**{speaker}**  {turn.get('text', '')}")
                 if turn.get("feedback"):
                     st.success(turn["feedback"])
@@ -439,42 +489,100 @@ def _records_page() -> None:
                 f"{'Candidate' if t.get('speaker') == 'candidate' else 'AI Interviewer'}: {t.get('text','')}"
                 for t in record.get("turns", [])
             )
-            st.download_button("下载文字记录", transcript, file_name="interview-transcript.md", mime="text/markdown", key=f"download-{index}")
+            st.download_button(_t("下载文字记录", "Download transcript"), transcript, file_name="interview-transcript.md", mime="text/markdown", key=f"download-{index}")
+            record_language = record.get("language", "zh")
+            st.caption(_t("面试和报告语言：", "Interview and report language: ") + ("English" if record_language == "en" else "中文"))
             record_id = record.get("id", f"legacy-{index}")
             review = st.session_state.interview_reviews.get(record_id)
-            if review is None and st.button("生成改善建议", key=f"review-{record_id}", type="primary"):
+            if review is None and st.button(_t("生成改善建议", "Generate feedback"), key=f"review-{record_id}", type="primary"):
                 try:
-                    with st.spinner("正在根据文字记录生成复盘…"):
+                    with st.spinner(_t("正在根据文字记录生成复盘…", "Generating feedback from the transcript…")):
                         st.session_state.interview_reviews[record_id] = generate_interview_review(
                             _settings(),
                             company=record["company"],
                             role=record["role"],
                             mode=record["mode"],
                             turns=record.get("turns", []),
+                            job_description=record.get("job_description", ""),
+                            language=record.get("language", "zh"),
                         )
                     st.rerun()
                 except Exception as exc:
-                    st.error(f"复盘生成失败：{exc}")
+                    st.error(f"{_t('复盘生成失败', 'Feedback generation failed')}: {exc}")
             if st.session_state.interview_reviews.get(record_id) is not None:
                 review = st.session_state.interview_reviews[record_id]
-                st.markdown("### AI 改善建议")
+                st.markdown(_t("### AI 改善建议", "### AI feedback"))
                 st.write(review.summary)
-                st.markdown("**做得好的地方**")
+                _, assessed_answers, total_answers = prepare_transcript(record.get("turns", []))
+                averages, overall = score_summary(review)
+                rated_dimensions = sum(value is not None for value in averages.values())
+                if overall is not None:
+                    st.metric(_t("练习综合分", "Overall practice score"), f"{overall:.2f} / 5")
+                else:
+                    st.info(_t("当前回答证据不足，无法计算综合分。", "Insufficient evidence to calculate an overall score."))
+                st.caption(
+                    _t(
+                        f"评分覆盖 {len(review.answer_reviews)} / {total_answers} 条候选人回答，{rated_dimensions} / 4 个维度。最多评估前 10 条回答及前 120 条对话；未评估项不计零分，各有分数的维度等权计算。分数仅供练习，不代表录用预测。",
+                        f"Reviewed {len(review.answer_reviews)} / {total_answers} answers and {rated_dimensions} / 4 dimensions. At most the first 10 answers and 120 turns are evaluated. Unassessed items do not count as zero; scored dimensions have equal weight. Scores are for practice, not hiring predictions."
+                    )
+                )
+                columns = st.columns(4)
+                labels = LABELS_EN if st.session_state.ui_language == "en" else LABELS
+                for column, (name, label) in zip(columns, labels.items()):
+                    value = averages[name]
+                    column.metric(label, _t("证据不足", "Insufficient evidence") if value is None else f"{value:.2f} / 5")
+                with st.expander(_t("查看评分标准", "Scoring rubric")):
+                    st.write(RUBRIC_EN if st.session_state.ui_language == "en" else RUBRIC)
+                    st.caption(_t("评分依据文字转写，不能评价语速、声音或口音；转写可能存在错误。", "Scores are based on transcripts, not speech delivery; transcription may contain errors."))
+                by_id = {answer.answer_id: answer for answer in review.answer_reviews}
+                for answer_id, original in assessed_answers.items():
+                    item = by_id[answer_id]
+                    with st.expander(f"{answer_id} · {_t('逐条回答反馈', 'Answer feedback')}"):
+                        st.markdown(_t("**候选人回答**", "**Candidate answer**"))
+                        st.write(original)
+                        for dimension in item.dimensions:
+                            value = _t("证据不足", "Insufficient evidence") if dimension.score is None else f"{dimension.score} / 5"
+                            st.markdown(f"**{labels[dimension.dimension]}：{value}**")
+                            if dimension.evidence_quote:
+                                st.caption(f"{_t('原话依据', 'Evidence')}: {dimension.evidence_quote}")
+                            st.write(dimension.explanation)
+                            st.write(f"{_t('改进', 'Suggestion')}: {dimension.suggestion}")
+                        st.markdown(_t("**优点**", "**Strengths**"))
+                        for value in item.strengths:
+                            st.write(f"- {value}")
+                        st.markdown(_t("**可改进**", "**Improvements**"))
+                        for value in item.improvements:
+                            st.write(f"- {value}")
+                        if item.star is not None:
+                            st.markdown(_t("**STAR 经历题分析**", "**STAR analysis**"))
+                            for label, value in ((_t("情境", "Situation"), item.star.situation), (_t("任务", "Task"), item.star.task),
+                                                 (_t("行动", "Action"), item.star.action), (_t("结果", "Result"), item.star.result),
+                                                 (_t("缺口", "Missing"), item.star.missing)):
+                                st.write(f"- {label}：{value or _t('未提及', 'Not mentioned')}")
+                if review.improved_answer is not None:
+                    st.markdown(f"**{_t('参考回答', 'Example answer')} ({review.improved_answer.answer_id})**")
+                    st.write(review.improved_answer.text)
+                    st.caption(_t("请用自己的真实经历替换占位内容，勿将参考回答中的假设当作事实。", "Replace placeholders with your own experience; do not present assumptions as facts."))
+                st.markdown(_t("**做得好的地方**", "**Overall strengths**"))
                 for item in review.strengths:
                     st.markdown(f"- {item}")
-                st.markdown("**最需要改善**")
+                st.markdown(_t("**最需要改善**", "**Priorities for improvement**"))
                 for item in review.improvements:
                     st.markdown(f"- {item}")
-                st.markdown("**下一步训练计划**")
+                st.markdown(_t("**下一步训练计划**", "**Next steps**"))
                 for item in review.action_plan:
                     st.markdown(f"- {item}")
-                st.caption(review.disclaimer)
+                st.caption(_t("AI 反馈基于文字记录，仅供模拟练习；面试题和追问因人而异，分数不适用于候选人之间的比较。", "Feedback is based on the transcript and is for practice only; scores should not be used to compare candidates."))
+                st.download_button(
+                    _t("下载评分复盘", "Download feedback"), export_review_markdown(review, assessed_answers, total_answers, record["role"], language=record.get("language", "zh")),
+                    file_name="interview-review.md", mime="text/markdown", key=f"review-download-{record_id}",
+                )
 
 
 def _firecrawl_api_key() -> str:
     key = os.getenv("FIRECRAWL_API_KEY", "").strip() or st.session_state.firecrawl_secret_api_key.strip()
     if not key:
-        raise ValueError("平台尚未配置 Firecrawl。请由部署者在 Streamlit Secrets 中设置 FIRECRAWL_API_KEY。")
+        raise ValueError(_t("平台尚未配置 Firecrawl。请由部署者在 Streamlit Secrets 中设置 FIRECRAWL_API_KEY。", "Firecrawl is not configured. Set FIRECRAWL_API_KEY in Streamlit Secrets."))
     return key
 
 
@@ -488,7 +596,7 @@ def _settings() -> OpenAIProductSettings:
         text_model=(
             env.get("OPENAI_TEXT_MODEL", "").strip()
             or st.session_state.openai_secret_text_model.strip()
-            or "gpt-5.6-sol"
+            or "gpt-5.4-mini"
         ),
         realtime_model=(
             env.get("OPENAI_REALTIME_MODEL", "").strip()

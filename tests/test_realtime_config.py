@@ -29,10 +29,39 @@ def test_realtime_uses_speaker_safe_vad_and_selected_voice(monkeypatch):
     transcription = session["audio"]["input"]["transcription"]
     assert transcription["model"] == "gpt-4o-mini-transcribe"
     assert transcription["language"] == "zh"
-    assert "简体中文" in transcription["prompt"]
+    # Transcription prompts can be echoed as candidate speech. The language
+    # hint is sufficient; interviewer language rules stay in session instructions.
+    assert "prompt" not in transcription
     vad = session["audio"]["input"]["turn_detection"]
     assert vad["type"] == "semantic_vad"
     assert vad["eagerness"] == "low"
     assert vad["interrupt_response"] is False
     assert session["audio"]["output"]["voice"] == "coral"
     assert result.value == "temporary"
+
+
+def test_push_to_talk_disables_automatic_turn_detection(monkeypatch):
+    resource = SecretResource()
+    client = SimpleNamespace(realtime=SimpleNamespace(client_secrets=resource))
+    monkeypatch.setattr("coach.openai_service._client", lambda settings: client)
+    create_realtime_credential(
+        OpenAIProductSettings(api_key="secret"),
+        instructions="Interview safely.",
+        push_to_talk=True,
+    )
+    audio_input = resource.payload["session"]["audio"]["input"]
+    assert audio_input["turn_detection"] is None
+    assert audio_input["transcription"]["language"] == "zh"
+    assert "prompt" not in audio_input["transcription"]
+
+
+def test_english_session_uses_english_speech_and_transcription(monkeypatch):
+    resource = SecretResource()
+    client = SimpleNamespace(realtime=SimpleNamespace(client_secrets=resource))
+    monkeypatch.setattr("coach.openai_service._client", lambda settings: client)
+    create_realtime_credential(OpenAIProductSettings(api_key="test"), instructions="Interview", language="en", push_to_talk=True)
+    session = resource.payload["session"]
+    assert "speak and write in English" in session["instructions"]
+    assert session["audio"]["input"]["transcription"]["language"] == "en"
+    assert session["audio"]["input"]["turn_detection"] is None
+    assert "prompt" not in session["audio"]["input"]["transcription"]

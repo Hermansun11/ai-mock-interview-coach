@@ -43,6 +43,11 @@ def test_submission_rejects_symlinks(tmp_path):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text("fixture", encoding="utf-8")
     (tmp_path / "coach").mkdir()
-    (tmp_path / "coach" / "linked.py").symlink_to(tmp_path / "app.py")
+    try:
+        (tmp_path / "coach" / "linked.py").symlink_to(tmp_path / "app.py")
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("Windows account lacks symlink creation privilege")
+        raise
     with pytest.raises(ValueError, match="Symlinks"):
         build_archive(tmp_path)
