@@ -145,11 +145,7 @@ def parse_resume_upload(data: bytes, filename: str) -> ParseResult:
             return _error("The image is empty or unreadable.")
         if len(data) > _MAX_UPLOAD_BYTES:
             return _error("The image exceeds 15MB. Compress it and try again.")
-        return ParseResult(
-            text="",
-            warnings=["Image resumes are sent to OpenAI vision after you confirm the configured API."],
-            needs_vision=True,
-        )
+        return ParseResult(text="", warnings=[], needs_vision=True)
     return _error("Unsupported resume format. Upload PDF, DOCX, PNG, JPG, or JPEG.")
 
 

@@ -7,6 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FILES = (
     "app.py", "voice_component.py", "README.md", "requirements.txt", "runtime.txt", "PLAN.md", "pytest.ini",
     ".env.example", ".streamlit/config.toml", ".streamlit/secrets.toml.example", ".gitignore",
+    "tests/voice_manual_turn.test.cjs",
 )
 TREES = {
     "coach": {".py"}, "tests": {".py"}, "samples": {".txt", ".pdf"},

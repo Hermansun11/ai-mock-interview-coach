@@ -164,8 +164,9 @@ class OpenAIProductSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     api_key: str = ""
-    text_model: str = "gpt-5.4-mini"
-    realtime_model: str = "gpt-realtime"
+    text_model: str = "gpt-6-luna"
+    review_model: str = "gpt-6.2-sol"
+    realtime_model: str = "gpt-realtime-2.1-mini"
     voice: str = "marin"
     base_url: str = "https://api.openai.com/v1"
     timeout_seconds: float = Field(default=90.0, gt=0, le=300)

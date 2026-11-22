@@ -27,8 +27,8 @@ def test_realtime_uses_speaker_safe_vad_and_selected_voice(monkeypatch):
     assert "所有面试官语音和文字输出必须使用简体中文" in session["instructions"]
     assert "不得切换到阿拉伯语、韩语" in session["instructions"]
     transcription = session["audio"]["input"]["transcription"]
-    assert transcription["model"] == "gpt-4o-mini-transcribe"
-    assert transcription["language"] == "zh"
+    assert transcription["model"] == "gpt-transcribe"
+    assert transcription["languages"] == ["zh"]
     # Transcription prompts can be echoed as candidate speech. The language
     # hint is sufficient; interviewer language rules stay in session instructions.
     assert "prompt" not in transcription
@@ -51,7 +51,7 @@ def test_push_to_talk_disables_automatic_turn_detection(monkeypatch):
     )
     audio_input = resource.payload["session"]["audio"]["input"]
     assert audio_input["turn_detection"] is None
-    assert audio_input["transcription"]["language"] == "zh"
+    assert audio_input["transcription"]["languages"] == ["zh"]
     assert "prompt" not in audio_input["transcription"]
 
 
@@ -62,6 +62,6 @@ def test_english_session_uses_english_speech_and_transcription(monkeypatch):
     create_realtime_credential(OpenAIProductSettings(api_key="test"), instructions="Interview", language="en", push_to_talk=True)
     session = resource.payload["session"]
     assert "speak and write in English" in session["instructions"]
-    assert session["audio"]["input"]["transcription"]["language"] == "en"
+    assert session["audio"]["input"]["transcription"]["languages"] == ["en"]
     assert session["audio"]["input"]["turn_detection"] is None
     assert "prompt" not in session["audio"]["input"]["transcription"]

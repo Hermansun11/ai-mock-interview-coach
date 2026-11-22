@@ -97,6 +97,8 @@ def test_live_review_sends_job_context_and_checks_provider_output(monkeypatch):
         OpenAIProductSettings(api_key="test"), company="示例公司", role="数据分析师",
         mode="simulation", turns=TURNS, job_description="需要使用 SQL 分析数据",
     )
+    assert requests[0]["model"] == "gpt-6.2-sol"
+    assert requests[0]["reasoning"] == {"effort": "medium"}
     assert len(result.answer_reviews) == 2
     assert "需要使用 SQL 分析数据" in requests[0]["input"]
     assert requests[0]["text"]["format"]["strict"] is True

@@ -20,6 +20,7 @@ FIRECRAWL_SEARCH_URL = "https://api.firecrawl.dev/v2/search"
 # Search-result metadata only. We do not automatically scrape result pages.
 # These sources gave the best relevance/coverage in a live Chinese interview query.
 ALLOWED_DOMAINS = ("nowcoder.com", "blog.csdn.net", "juejin.cn", "cnblogs.com")
+SEARCH_POLICY_VERSION = 1
 MAX_RESULTS_PER_DOMAIN = 5
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 
@@ -30,6 +31,19 @@ class FirecrawlDiscovery:
     credits_used: int
     searched_domains: list[str]
     limitations: list[str]
+    failed_domains: list[str]
+
+    @property
+    def status(self) -> str:
+        if not self.searched_domains:
+            return "failed"
+        if self.failed_domains:
+            return "partial"
+        return "complete" if self.sources else "empty"
+
+
+def discovery_cache_key(company: str, role: str) -> tuple[int, str]:
+    return SEARCH_POLICY_VERSION, _bounded_query(company, role).casefold()
 
 
 def search_public_interview_experience(
@@ -63,12 +77,20 @@ def search_public_interview_experience(
         }
         try:
             data = _post_search(api_key, payload, timeout_seconds)
+            content = data.get("data") if isinstance(data, dict) and data.get("success") is not False else None
+            web = content.get("web") if isinstance(content, dict) else None
+            if not isinstance(web, list) or any(
+                not isinstance(row, dict) or not isinstance(row.get("url"), str) or not row["url"].strip()
+                for row in web
+            ):
+                raise RuntimeError("Firecrawl 搜索响应缺少有效的网页结果列表。")
         except RuntimeError as exc:
             limitations.append(f"{domain}: {exc}")
             continue
         searched.append(domain)
-        credits += max(0, int(data.get("creditsUsed") or 0))
-        web = (data.get("data") or {}).get("web") or []
+        used = data.get("creditsUsed")
+        if type(used) is int:
+            credits += max(0, used)
         for item in web[:MAX_RESULTS_PER_DOMAIN]:
             source = _safe_source(item, expected_domain=domain)
             if source is not None:
@@ -84,6 +106,7 @@ def search_public_interview_experience(
         credits_used=credits,
         searched_domains=searched,
         limitations=limitations,
+        failed_domains=[domain for domain in ALLOWED_DOMAINS if domain not in searched],
     )
 
 
@@ -123,8 +146,11 @@ def _post_search(api_key: str, payload: dict[str, Any], timeout_seconds: float) 
 
 def _safe_source(item: dict[str, Any], *, expected_domain: str) -> ResearchSource | None:
     url = str(item.get("url") or "").strip()
-    parsed = urlparse(url)
-    host = (parsed.hostname or "").lower().removeprefix("www.")
+    try:
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower().removeprefix("www.")
+    except ValueError:
+        return None
     if parsed.scheme != "https" or not (host == expected_domain or host.endswith("." + expected_domain)):
         return None
     title = str(item.get("title") or host).strip()[:300]

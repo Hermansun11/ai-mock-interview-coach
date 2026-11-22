@@ -43,6 +43,20 @@ def build_realtime_instructions(profile: CandidateProfile, research: ResearchBri
         if not profile.job_description.strip()
         else "Use the job description as the primary role requirement source and public research as supporting evidence."
     )
+    if research is None:
+        source_priority = (
+            "Base practice questions on the confirmed resume, target role, and job description if provided. "
+            "Do not infer a company-specific hiring process or present practice questions as verified employer questions."
+        )
+    research_rules = (
+        "- Prioritize research-grounded reference questions when they match the JD and resume. "
+        "You may adapt their wording or difficulty, but preserve the assessed skill.\n"
+        "- Across resume deep dive and professional sections, ask at least two questions derived from reference_questions "
+        "when two relevant references exist.\n"
+        "- If reference_questions are empty, use likely_topics to create analogous questions. "
+        "Never present anecdotes or generated analogues as exact company questions or official current process.\n"
+        if research is not None else ""
+    )
     candidate_data = json.dumps(
         {
             "company": profile.company_name,
@@ -80,10 +94,7 @@ Conversation rules:
 - Begin with a brief greeting, explain the practice mode, then ask for a self-introduction.
 - Ask one concise question at a time. Wait for the candidate to finish.
 - Ground resume questions in actual resume text. Never invent a project, metric, employer process, or candidate fact.
-- Prioritize research-grounded reference questions when they match the JD and resume. You may adapt their wording or difficulty, but preserve the assessed skill.
-- Across resume deep dive and professional sections, ask at least two questions derived from reference_questions when two relevant references exist.
-- If reference_questions are empty, use likely_topics to create analogous questions. Never present anecdotes or generated analogues as exact company questions or official current process.
-- Ask useful follow-ups, but avoid interrogation and avoid repeating a covered point.
+{research_rules}- Ask useful follow-ups, but avoid interrogation and avoid repeating a covered point.
 - Include professional questions tied to the JD and the candidate's level. Distinguish knowledge checks from experience questions.
 - Do not request protected or irrelevant personal information. Do not make hiring, salary, legal, medical, or psychological decisions.
 - Keep the full session to a practical length. Cover every required section, then invite candidate questions and close clearly.

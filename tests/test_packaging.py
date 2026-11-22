@@ -1,11 +1,12 @@
 """The submission is reproducible and excludes local state and secret files."""
 
-from pathlib import Path
+import shutil
+import subprocess
 from zipfile import ZipFile
 
 import pytest
 
-from scripts.build_project2_zip import FILES, ROOT, build_archive
+from scripts.build_project2_zip import FILES, ROOT, build_archive, submission_paths
 
 
 def test_submission_allowlist_and_reproducibility(tmp_path):
@@ -23,7 +24,7 @@ def test_submission_allowlist_and_reproducibility(tmp_path):
         "tests/.pytest_cache/test.py", "docs/.DS_Store", "docs/.vscode/settings.md",
         "samples/credentials.txt", "samples/secrets.txt", "samples/.env.txt",
         "samples/private_key.txt", "samples/cache/resume.txt", "coach/run.log",
-        "project2.zip", "docs/notes.md~",
+        "project2.zip", "docs/notes.md~", "uploads/customer.pdf", "tests/local-only.cjs",
     ]
     for name in included + excluded:
         target = tmp_path / name
@@ -51,3 +52,25 @@ def test_submission_rejects_symlinks(tmp_path):
         raise
     with pytest.raises(ValueError, match="Symlinks"):
         build_archive(tmp_path)
+
+
+
+def test_extracted_package_runs_the_offline_node_voice_suite(tmp_path):
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node is required to execute the packaged voice suite")
+    stage = tmp_path / "stage"
+    for source in submission_paths(ROOT):
+        target = stage / source.relative_to(ROOT)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+    packet = build_archive(stage)
+    extracted = tmp_path / "extracted"
+    with ZipFile(packet) as archive:
+        assert "tests/voice_manual_turn.test.cjs" in archive.namelist()
+        archive.extractall(extracted)
+    result = subprocess.run(
+        [node, "--test", "tests/voice_manual_turn.test.cjs"],
+        cwd=extracted, capture_output=True, text=True, timeout=45,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr

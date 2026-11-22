@@ -4,28 +4,46 @@ from __future__ import annotations
 
 import hashlib
 import html
-import os
+import json
 import random
+import time
 import uuid
+from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
 import streamlit as st
 
-from coach.firecrawl_service import search_public_interview_experience
+from coach.deployment import SECRET_FIELDS, environment_value
+from coach.firecrawl_service import FirecrawlDiscovery, discovery_cache_key, search_public_interview_experience
 from coach.interview_prompt import build_realtime_instructions
 from coach.openai_service import (
+    RESEARCH_SUMMARY_PROMPT_VERSION,
     create_realtime_credential,
     generate_interview_review,
     parse_resume_image,
     research_interview_experience,
 )
-from coach.product_models import CandidateProfile, InterviewMode, OpenAIProductSettings, ResearchBrief
-from coach.resume_parser import ParseResult, parse_pdf, parse_resume_upload
-from coach.voice_review import LABELS, LABELS_EN, RUBRIC, RUBRIC_EN, export_review_markdown, prepare_transcript, score_summary
+from coach.product_models import CandidateProfile, InterviewMode, OpenAIProductSettings, ResearchBrief, ResearchSource
+from coach.resume_parser import ParseResult, parse_resume_upload
+from coach.voice_review import LABELS, LABELS_EN, MAX_ANSWERS, MAX_TURNS, RUBRIC, RUBRIC_EN, export_review_markdown, prepare_transcript, review_fingerprint, score_summary
 from voice_component import realtime_voice_component
 
 APP_ROOT = Path(__file__).resolve().parent
 PAGES = ("AI 面试", "记录")
+EMPTY_DISCOVERY_TTL = 300
+MAX_RESEARCH_SEARCHES = 5
+RANDOM_INTERVIEW_VOICES = ("marin", "cedar", "coral", "sage", "verse", "alloy")
+REALTIME_VOICE_PRESETS = frozenset((*RANDOM_INTERVIEW_VOICES, "ash", "ballad", "echo", "shimmer"))
+
+
+@dataclass(frozen=True)
+class ResumeAttachment:
+    upload_id: str
+    signature: str
+    filename: str
+    data: bytes
+    result: ParseResult
 
 
 def _t(zh: str, en: str) -> str:
@@ -36,6 +54,9 @@ def _language_locked() -> bool:
     if not st.session_state.realtime_secret:
         return False
     session_id = st.session_state.interview_session_id
+    if st.session_state.get("voice_attempt_id"):
+        ack = st.session_state.get("voice_acknowledgement") or {}
+        return not ack
     component = st.session_state.get(f"realtime_interview_{session_id}", {}) or {}
     return not bool(component.get("result"))
 
@@ -61,6 +82,7 @@ def _section_header(title: str, subtitle: str) -> None:
 def main() -> None:
     st.set_page_config(page_title="MockMate | AI Interview Coach", page_icon="🎙️", layout="wide")
     _init_state()
+    _receive_voice_result()
     _styles()
     st.sidebar.markdown(
         '<div class="brand"><div class="brand-mark">M</div><div><strong>MockMate</strong><span>AI Interview Coach</span></div></div>',
@@ -71,10 +93,11 @@ def main() -> None:
                      key="ui_language", horizontal=True, disabled=locked, on_change=_language_changed)
     if locked:
         st.sidebar.caption(_t("面试进行中，语言已锁定。", "Language is locked during the interview."))
-    page = st.sidebar.radio(_t("功能导航", "Navigation"), PAGES, key="page", label_visibility="collapsed",
-                            format_func=lambda value: _t(value, {"AI 面试": "Interview", "记录": "Records"}[value]))
+    page_labels = {"AI 面试": _t("AI 面试", "Interview"), "记录": _t("记录", "Records")}
+    page = st.sidebar.radio(_t("功能导航", "Navigation"), PAGES, key="page", label_visibility="collapsed", disabled=locked,
+                            format_func=page_labels.__getitem__)
     st.sidebar.markdown(
-        f'<div class="sidebar-note"><span>{_t("隐私保护", "Privacy")}</span><br>{_t("简历与记录仅保存在当前会话，音频默认不落盘。", "Resumes and records stay in this session. Audio is not saved by default.")}</div>',
+        f'<div class="sidebar-note"><span>{_t("隐私保护", "Privacy")}</span><br>{_t("本应用的简历和记录保存在当前会话。各功能的发送范围见操作按钮旁。", "This app keeps resumes and records in the current session. See each action for the data it sends.")}</div>',
         unsafe_allow_html=True,
     )
     if page == "AI 面试":
@@ -84,56 +107,72 @@ def main() -> None:
 
 
 def _init_state() -> None:
+    state = st.session_state
+    if "resume_attachment" not in state:
+        # The old state could retain an already removed file. Only carry forward plain text.
+        attached = bool(state.get("resume_filename") or state.get("resume_signature") or state.get("resume_bytes"))
+        if attached:
+            state.resume_text = ""
+        else:
+            state.resume_draft = state.get("resume_text", "")
+        for key in ("resume_filename", "resume_signature", "resume_bytes", "resume_result"):
+            state.pop(key, None)
+    if "research_summary_cache" not in state and "research_cache" in state:
+        state.pop("research_cache", None)
+        if not state.get("realtime_secret"):
+            state.research = None
     defaults = {
         "page": "AI 面试",
         "ui_language": "zh",
-        "resume_text": "",
-        "resume_result": None,
-        "resume_signature": "",
-        "resume_bytes": b"",
-        "resume_filename": "",
+        "resume_draft": "",
+        "resume_attachment": None,
+        "resume_uploader_generation": 0,
         "company_name": "",
         "role_name": "",
         "job_description": "",
         "interview_mode_label": "模拟模式",
         "profile": None,
         "research": None,
-        "research_cache": {},
+        "research_discovery_cache": {},
+        "research_last_failure": None,
+        "research_summary_cache": {},
+        "research_inflight": {},
+        "research_skipped": False,
         "firecrawl_credits_used": 0,
         "firecrawl_search_runs": 0,
-        "firecrawl_secret_api_key": "",
         "realtime_secret": "",
         "realtime_model_for_secret": "",
+        "realtime_secret_expires_at": None,
+        "voice_issue_inflight": {},
         "interview_voice": "",
         "voice_input_mode": "自动语音",
         "interview_session_id": "",
+        "voice_attempt_id": "",
+        "voice_acknowledgement": None,
         "session_records": [],
         "interview_reviews": {},
-        "openai_secret_api_key": "",
-        "openai_secret_text_model": "",
-        "openai_secret_realtime_model": "",
-        "openai_secret_voice": "",
-        "openai_secret_base_url": "",
+        **dict.fromkeys(SECRET_FIELDS.values(), ""),
         "secret_settings_loaded": False,
     }
     for key, value in defaults.items():
-        st.session_state.setdefault(key, value)
-    if not st.session_state.secret_settings_loaded:
+        state.setdefault(key, value)
+    if not state.secret_settings_loaded:
         _load_secret_defaults()
-        st.session_state.secret_settings_loaded = True
+        state.secret_settings_loaded = True
 
 
 def _load_secret_defaults() -> None:
     try:
         secrets = st.secrets
-        st.session_state.openai_secret_api_key = str(secrets.get("OPENAI_API_KEY", ""))
-        st.session_state.openai_secret_text_model = str(secrets.get("OPENAI_TEXT_MODEL", ""))
-        st.session_state.openai_secret_realtime_model = str(secrets.get("OPENAI_REALTIME_MODEL", ""))
-        st.session_state.openai_secret_voice = str(secrets.get("OPENAI_REALTIME_VOICE", ""))
-        st.session_state.openai_secret_base_url = str(secrets.get("OPENAI_BASE_URL", ""))
-        st.session_state.firecrawl_secret_api_key = str(secrets.get("FIRECRAWL_API_KEY", ""))
-    except Exception:
+        section = secrets.get("mockmate", {})
+    except (FileNotFoundError, st.errors.StreamlitSecretNotFoundError):
         return
+    if not isinstance(section, Mapping):
+        section = {}
+    for name, field in SECRET_FIELDS.items():
+        nested = section.get(name)
+        legacy = secrets.get(name)
+        st.session_state[field] = str(nested or "").strip() or str(legacy or "").strip()
 
 
 def _styles() -> None:
@@ -191,11 +230,11 @@ def _interview_page() -> None:
         f'<div class="profile-item"><span>{_t("面试模式", "Mode")}</span><strong>{mode_label}</strong></div></div>',
         unsafe_allow_html=True,
     )
-    if st.button(_t("重新填写面试资料", "Start new interview")):
+    if st.button(_t("重新填写面试资料", "Start new interview"), disabled=_language_locked()):
         _reset_preparation()
         st.rerun()
     _research_panel(profile)
-    if st.session_state.research is not None:
+    if st.session_state.research is not None or st.session_state.research_skipped:
         _voice_panel(profile, st.session_state.research)
 
 
@@ -204,24 +243,49 @@ def _setup_panel() -> None:
     left, right = st.columns([1.05, 1], gap="large")
     with left:
         st.markdown(f'<div class="step"><span class="step-num">01</span>{_t("上传并确认简历", "Upload and confirm your resume")}</div>', unsafe_allow_html=True)
+        state = st.session_state
+        upload_key = f"resume_upload_{state.resume_uploader_generation}"
         uploaded = st.file_uploader(
             _t("支持 PDF、Word（.docx）和图片", "PDF, Word (.docx), or image"),
             type=["pdf", "docx", "png", "jpg", "jpeg"],
-            help=_t("单个文件最大 15MB。图片识别会发送至你配置的 OpenAI API。", "Maximum 15 MB. Image extraction sends the image to the configured OpenAI API."),
+            key=upload_key,
+            on_change=_resume_upload_changed,
+            args=(upload_key,),
+            help=_t("单个文件最大 15MB。PDF 和 Word 在本地提取文字。", "Maximum 15 MB. PDF and Word text is extracted locally."),
         )
         if uploaded is not None:
-            _load_resume_upload(uploaded.getvalue(), uploaded.name)
-        result: ParseResult | None = st.session_state.resume_result
-        if result is not None:
+            _load_resume_upload(uploaded.getvalue(), uploaded.name, uploaded.file_id)
+
+        attachment = state.resume_attachment
+        if attachment is not None:
+            # On return from another page the uploader is new, but the draft still owns the attachment.
+            if uploaded is None:
+                st.text(_t("当前附件", "Current attachment") + " · " + attachment.filename)
+                if st.button(_t("移除附件", "Remove attachment")):
+                    _detach_resume(reset_upload=True)
+                    st.rerun()
+            result = attachment.result
             if result.error:
                 st.error(result.error)
             for warning in result.warnings:
                 st.warning(warning)
-            suffix = st.session_state.resume_filename.rsplit(".", 1)[-1].lower()
-            if result.needs_vision and suffix in {"png", "jpg", "jpeg"} and not st.session_state.resume_text:
+            suffix = attachment.filename.rsplit(".", 1)[-1].lower()
+            if result.needs_vision and suffix in {"png", "jpg", "jpeg"} and not state.get("resume_text", state.resume_draft).strip():
+                st.caption(_t(
+                    "图片识别会将当前简历图片发送给 OpenAI。",
+                    "Image extraction sends the current resume image to OpenAI.",
+                ))
                 if st.button(_t("使用 OpenAI 识别图片简历", "Extract resume image using OpenAI"), type="primary"):
-                    _vision_extract()
-        st.text_area(_t("简历文字预览（可编辑）", "Resume text (review and edit)"), key="resume_text", height=330)
+                    _vision_extract(attachment)
+            if state.get("resume_text", state.resume_draft).strip():
+                if st.button(_t("保留为纯文本并移除附件", "Keep as plain text and remove attachment")):
+                    _detach_resume(keep_text=True, reset_upload=True)
+                    st.rerun()
+        if "resume_text" not in state:
+            state.resume_text = state.resume_draft
+        state.resume_draft = st.text_area(
+            _t("简历文字预览（可编辑）", "Resume text (review and edit)"), key="resume_text", height=330,
+        )
     with right:
         st.markdown(f'<div class="step"><span class="step-num">02</span>{_t("填写目标公司与岗位", "Enter your target company and role")}</div>', unsafe_allow_html=True)
         st.text_input(_t("公司名称", "Company"), key="company_name", placeholder=_t("例如：腾讯", "e.g. HSBC"))
@@ -233,59 +297,78 @@ def _setup_panel() -> None:
             placeholder=_t("粘贴岗位职责和任职要求；留空时将根据岗位名称、简历和公开面经生成问题", "Paste the responsibilities and requirements, or leave blank to use the role and public references."),
         )
         st.markdown(f'<div class="step"><span class="step-num">03</span>{_t("选择练习方式", "Choose a practice mode")}</div>', unsafe_allow_html=True)
+        mode_labels = {"模拟模式": _t("模拟模式", "Simulation"), "训练模式": _t("训练模式", "Training")}
         st.radio(
             _t("模式", "Mode"),
             ["模拟模式", "训练模式"],
             key="interview_mode_label",
             horizontal=True,
             label_visibility="collapsed",
-            format_func=lambda value: _t(value, {"模拟模式": "Simulation", "训练模式": "Training"}[value]),
+            format_func=mode_labels.__getitem__,
         )
         if st.session_state.interview_mode_label == "模拟模式":
             st.markdown(_t('<div class="mode-card"><b>模拟模式</b><br>从自我介绍到结束完整模拟；过程中不提示答案，结束后统一复盘。</div>', '<div class="mode-card"><b>Simulation</b><br>Complete the interview without coaching until the review.</div>'), unsafe_allow_html=True)
         else:
             st.markdown(_t('<div class="mode-card"><b>训练模式</b><br>每次回答后立即指出一个优点、关键不足和改进方法，并可重答。</div>', '<div class="mode-card"><b>Training</b><br>Get immediate coaching after each answer and optionally try again.</div>'), unsafe_allow_html=True)
         st.write("")
-        if st.button(_t("保存资料并搜索面试参考", "Save details and prepare interview"), type="primary", use_container_width=True):
+        if st.button(_t("确认面试资料", "Confirm interview details"), type="primary", use_container_width=True):
             _save_profile()
 
 
-def _load_resume_upload(data: bytes, filename: str) -> None:
-    signature = hashlib.sha256(filename.lower().encode("utf-8") + b"\0" + data).hexdigest()
-    if signature == st.session_state.resume_signature:
+def _resume_upload_changed(upload_key: str) -> None:
+    state = st.session_state
+    if (
+        upload_key == f"resume_upload_{state.resume_uploader_generation}"
+        and state.resume_attachment is not None
+        and state.get(upload_key) is None
+    ):
+        # A fresh widget also lets the browser choose the exact same file again.
+        _detach_resume(reset_upload=True)
+
+
+def _detach_resume(*, keep_text: bool = False, reset_upload: bool = False) -> None:
+    state = st.session_state
+    text = state.get("resume_text", state.resume_draft) if keep_text else ""
+    state.resume_attachment = None
+    state.resume_draft = state.resume_text = text
+    if reset_upload:
+        state.resume_uploader_generation += 1
+
+
+def _load_resume_upload(data: bytes, filename: str, upload_id: str) -> None:
+    state = st.session_state
+    signature = hashlib.sha256(filename.encode("utf-8") + b"\0" + data).hexdigest()
+    current = state.resume_attachment
+    if current is not None and current.upload_id == upload_id and current.signature == signature:
         return
-    st.session_state.resume_text = ""
     result = parse_resume_upload(data, filename)
-    st.session_state.resume_signature = signature
-    st.session_state.resume_bytes = data
-    st.session_state.resume_filename = filename
-    st.session_state.resume_result = result
-    if result.text:
-        st.session_state.resume_text = result.text
+    state.resume_attachment = ResumeAttachment(upload_id, signature, filename, data, result)
+    state.resume_draft = state.resume_text = result.text
 
 
-def _vision_extract() -> None:
+def _vision_extract(attachment: ResumeAttachment) -> None:
+    state = st.session_state
+    draft_before = state.get("resume_text", state.resume_draft)
     try:
-        settings = _settings()
-        filename = st.session_state.resume_filename
-        suffix = filename.rsplit(".", 1)[-1].lower()
-        if suffix not in {"png", "jpg", "jpeg"}:
-            raise ValueError(_t("当前版本的 OpenAI 视觉识别按钮用于 PNG/JPG；扫描 PDF 请转换为图片后上传。", "Image extraction supports PNG/JPG. Convert scanned PDFs to images first."))
         with st.spinner(_t("正在识别图片简历…", "Extracting resume text…")):
-            text = parse_resume_image(settings, data=st.session_state.resume_bytes, filename=filename)
-        st.session_state.resume_text = text
-        st.success(_t("识别完成，请检查并修正文字。", "Extraction complete. Please review and edit the text."))
-        st.rerun()
+            text = parse_resume_image(_settings(), data=attachment.data, filename=attachment.filename)
     except Exception as exc:
-        st.error(str(exc))
+        if state.resume_attachment is attachment:
+            st.error(str(exc))
+        return
+    if state.resume_attachment is not attachment or state.get("resume_text", state.resume_draft) != draft_before:
+        return
+    state.resume_draft = state.resume_text = text
+    st.success(_t("识别完成，请检查并修正文字。", "Extraction complete. Please review and edit the text."))
 
 
 def _save_profile() -> None:
     try:
         mode = InterviewMode.SIMULATION if st.session_state.interview_mode_label == "模拟模式" else InterviewMode.TRAINING
+        attachment = st.session_state.resume_attachment
         profile = CandidateProfile(
-            resume_text=st.session_state.resume_text,
-            resume_filename=st.session_state.resume_filename,
+            resume_text=st.session_state.resume_draft,
+            resume_filename=attachment.filename if attachment else "",
             company_name=st.session_state.company_name,
             role_name=st.session_state.role_name,
             job_description=st.session_state.job_description,
@@ -294,56 +377,151 @@ def _save_profile() -> None:
         )
         st.session_state.profile = profile
         st.session_state.research = None
-        st.session_state.realtime_secret = ""
-        st.session_state.interview_session_id = uuid.uuid4().hex
-        st.session_state.interview_voice = random.choice(("marin", "cedar", "coral", "sage", "verse", "alloy"))
+        st.session_state.research_last_failure = None
+        st.session_state.research_skipped = False
+        _reset_voice_attempt(uuid.uuid4().hex)
         st.rerun()
     except Exception as exc:
         st.error(f"{_t('请检查输入', 'Please check your input')}: {exc}")
 
 
-def _research_panel(profile: CandidateProfile) -> None:
-    st.divider()
-    subtitle = (
-        _t("未填写 JD：将以公开面经作为岗位问题的主要参考，并结合简历调整难度。", "No job description supplied: public interview references and your resume will guide the questions.")
-        if not profile.job_description.strip()
-        else _t("结合岗位 JD 与公开面经提炼参考主题，所有结论保留来源链接。", "Use the job description and public references to identify interview topics.")
-    )
-    _section_header(_t("岗位面试情报", "Interview research"), subtitle)
-    brief: ResearchBrief | None = st.session_state.research
-    if brief is None:
-        if st.button(_t("开始检索并整理参考资料", "Find and organize interview references"), type="primary"):
+def _get_discovery(key: tuple[int, str]) -> FirecrawlDiscovery | None:
+    state = st.session_state
+    cached = state.research_discovery_cache.get(key)
+    if cached:
+        discovery, expires = cached
+        if expires is None or time.monotonic() < expires:
+            return discovery
+        del state.research_discovery_cache[key]
+    failure = state.research_last_failure
+    return failure[1] if failure and failure[0] == key else None
+
+
+def _search_for_profile(profile: CandidateProfile, key: tuple[int, str]) -> None:
+    state = st.session_state
+    inflight = state.research_inflight
+    cache = state.research_discovery_cache
+    token = object()
+    if inflight.setdefault("search", token) is not token:
+        st.info(_t("已有搜索正在进行。", "A search is already in progress."))
+        return
+    try:
+        cached = _get_discovery(key)
+        if cached is not None and (cached.sources or cached.status == "empty"):
+            st.rerun()
+        if state.firecrawl_search_runs >= MAX_RESEARCH_SEARCHES:
+            st.error(_t("当前会话已达到搜索上限。你可以跳过面经继续面试。", "This session has reached its search limit. You can skip research and continue."))
+            return
+        try:
+            api_key = _firecrawl_api_key()
+        except ValueError as exc:
+            st.error(str(exc))
+            return
+        with st.spinner(_t("正在搜索公开面经…", "Searching public interview references…")):
+            state.firecrawl_search_runs += 1
             try:
-                with st.spinner(_t("正在检索公开面经并核对来源…", "Searching public interview references…")):
-                    cache_key = hashlib.sha256(
-                        f"{profile.company_name}\0{profile.role_name}\0{profile.job_description}\0{profile.language}".encode("utf-8")
-                    ).hexdigest()
-                    cached = st.session_state.research_cache.get(cache_key)
-                    if cached is not None:
-                        st.session_state.research = cached
-                    else:
-                        if st.session_state.firecrawl_search_runs >= 5:
-                            raise RuntimeError(_t("当前会话已达到 5 次 Firecrawl 检索上限，请重新开始会话或稍后再试。", "This session has reached its limit of five Firecrawl searches."))
-                        discovery = search_public_interview_experience(
-                            api_key=_firecrawl_api_key(),
-                            company=profile.company_name,
-                            role=profile.role_name,
-                        )
-                        st.session_state.firecrawl_credits_used += discovery.credits_used
-                        st.session_state.firecrawl_search_runs += 1
-                        st.session_state.research = research_interview_experience(
-                            _settings(),
-                            company=profile.company_name,
-                            role=profile.role_name,
-                            job_description=profile.job_description,
-                            discovered_sources=discovery.sources,
+                discovery = search_public_interview_experience(
+                    api_key=api_key, company=profile.company_name, role=profile.role_name,
+                )
+            except RuntimeError:
+                st.error(_t("面经搜索失败。可重试或跳过面经。", "Interview research failed. Retry or skip research."))
+                return
+            if discovery.sources or discovery.status == "empty":
+                expires = time.monotonic() + EMPTY_DISCOVERY_TTL if discovery.status == "empty" else None
+                cache[key] = (discovery, expires)
+            state.firecrawl_credits_used += discovery.credits_used
+            if state.profile is profile and not state.research_skipped:
+                state.research_last_failure = None if discovery.sources or discovery.status == "empty" else (key, discovery)
+                st.rerun()
+    finally:
+        inflight.pop("search", None)
+
+
+def _summary_cache_key(profile: CandidateProfile, sources: list[ResearchSource], model: str) -> str:
+    content = [
+        RESEARCH_SUMMARY_PROMPT_VERSION, model, profile.company_name, profile.role_name,
+        profile.job_description, profile.language, [source.model_dump(mode="json") for source in sources],
+    ]
+    return hashlib.sha256(json.dumps(content, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+
+
+def _research_panel(profile: CandidateProfile) -> None:
+    state = st.session_state
+    st.divider()
+    _section_header(_t("岗位面试情报", "Interview research"), "")
+    if state.research_skipped:
+        st.info(_t("本次使用简历和岗位资料练习。", "This interview uses your resume and role details."))
+        if not state.realtime_secret and st.button(_t("返回面经准备", "Return to interview research")):
+            state.research_skipped = False
+            st.rerun()
+        return
+    if not state.realtime_secret and st.button(_t("跳过面经", "Skip interview research")):
+        state.research = None
+        state.research_skipped = True
+        st.rerun()
+
+    key = discovery_cache_key(profile.company_name, profile.role_name)
+    discovery = _get_discovery(key)
+    if discovery is not None:
+        if discovery.status == "failed":
+            st.error(_t("全部站点搜索失败。可重试或跳过面经。", "Search failed on all sites. Retry or skip research."))
+        elif discovery.status == "partial":
+            sites = ", ".join(discovery.failed_domains)
+            st.warning(_t(
+                f"部分站点搜索失败（{sites}）。" + ("可整理已找到的公开资料。" if discovery.sources else "其余站点未找到可用结果。"),
+                f"Search failed on some sites ({sites}). " + ("You can summarize the available sources." if discovery.sources else "No usable results were found on the other sites."),
+            ))
+        elif discovery.status == "empty":
+            st.info(_t("所有站点搜索完成，未找到可用公开面经。可跳过面经开始练习。", "All sites were searched. No usable public interview references were found. You can skip research."))
+    # Freeze the selected brief once voice has been initialized. Until then,
+    # only a cache hit for the current sources, profile and model is usable.
+    brief: ResearchBrief | None = state.research if state.realtime_secret else None
+    if not state.realtime_secret:
+        state.research = None
+    if brief is None and (discovery is None or not discovery.sources):
+        if discovery is None or discovery.status in {"failed", "partial"}:
+            st.caption(_t("Firecrawl 接收公司和岗位作为查询。", "Firecrawl receives the company and role as the search query."))
+            label = _t("搜索公开面经", "Search public interview references") if discovery is None else _t("重新搜索公开面经", "Retry public interview search")
+            if st.button(label, type="primary"):
+                _search_for_profile(profile, key)
+        return
+    if brief is None and discovery is not None:
+        settings = _settings()
+        summary_key = _summary_cache_key(profile, discovery.sources, settings.text_model)
+        cache = state.research_summary_cache
+        brief = cache.get(summary_key)
+        if brief is None:
+            _research_sources(discovery.sources)
+            st.caption(_t(
+                "OpenAI 接收公司、岗位、岗位 JD 和公开搜索结果，用于整理面经。",
+                "OpenAI receives the company, role, job description, and public search results to organize the references.",
+            ))
+            if st.button(_t("整理面经摘要", "Summarize interview references"), type="primary"):
+                inflight = state.research_inflight
+                action = ("summary", summary_key)
+                token = object()
+                if inflight.setdefault(action, token) is not token:
+                    st.info(_t("此摘要正在整理。", "This summary is already in progress."))
+                    return
+                try:
+                    with st.spinner(_t("正在整理面经摘要…", "Summarizing interview references…")):
+                        brief = research_interview_experience(
+                            settings, company=profile.company_name, role=profile.role_name,
+                            job_description=profile.job_description, discovered_sources=discovery.sources,
                             language=profile.language,
                         )
-                        st.session_state.research_cache[cache_key] = st.session_state.research
-                st.rerun()
-            except Exception as exc:
-                st.error(f"{_t('资料检索失败', 'Research failed')}: {exc}")
-        return
+                        cache[summary_key] = brief
+                    if state.profile is profile and not state.research_skipped:
+                        st.rerun()
+                except Exception:
+                    st.error(_t(
+                        "摘要整理失败。可重试整理，已有搜索结果会保留。",
+                        "The summary failed. Retry summarizing to reuse the existing search results.",
+                    ))
+                finally:
+                    inflight.pop(action, None)
+            return
+        state.research = brief
     st.markdown(f'<div class="callout">{_html(brief.summary)}</div>', unsafe_allow_html=True)
     a, b, c = st.columns(3)
     _bullet_box(a, _t("可能考察主题", "Likely topics"), brief.likely_topics)
@@ -354,13 +532,15 @@ def _research_panel(profile: CandidateProfile) -> None:
             for index, question in enumerate(brief.reference_questions[:8], start=1):
                 st.markdown(f"**{index}.** {question}")
             st.caption(_t("AI 面试官会优先参考这些主题，并结合你的简历与 JD 调整措辞和难度。", "The interviewer uses these topics alongside your resume and job description."))
-    if brief.sources:
-        with st.expander(f"{_t('参考来源', 'Sources')} ({len(brief.sources)})"):
-            for source in brief.sources:
-                st.markdown(f"- [{source.title}]({source.url}) · `{source.domain}`")
-    else:
-        st.warning(_t("未获得可验证的公开来源。系统仍可依据简历与 JD 进行面试，但不会把通用问题描述成该公司的真实流程。", "No verifiable sources found. The interview can still use your resume and job description; generic questions are not claimed to be the company’s actual process."))
+    _research_sources(brief.sources)
     st.caption(brief.caveat)
+
+
+def _research_sources(sources: list[ResearchSource]) -> None:
+    if sources:
+        with st.expander(f"{_t('参考来源', 'Sources')} ({len(sources)})"):
+            for source in sources:
+                st.link_button(source.title, str(source.url), help=source.domain)
 
 
 def _bullet_box(column, title: str, items: list[str]) -> None:
@@ -372,17 +552,82 @@ def _bullet_box(column, title: str, items: list[str]) -> None:
             st.markdown(f"- {item}")
 
 
-def _voice_panel(profile: CandidateProfile, research: ResearchBrief) -> None:
+def _voice_data_notice(research: ResearchBrief | None) -> None:
+    if research is None:
+        st.caption(_t(
+            "初始化会将已确认的简历文字、公司、岗位和岗位 JD 发送给 OpenAI，并应用所选语言及练习设置。开始面试后才发送麦克风音频。",
+            "Initialization sends the confirmed resume text, company, role, and job description to OpenAI, with the selected language and interview settings. Microphone audio is sent after you start the interview.",
+        ))
+    else:
+        st.caption(_t(
+            "初始化会将已确认的简历文字、公司、岗位、岗位 JD 和面经摘要发送给 OpenAI，并应用所选语言及练习设置。开始面试后才发送麦克风音频。",
+            "Initialization sends the confirmed resume text, company, role, job description, and research summary to OpenAI, with the selected language and interview settings. Microphone audio is sent after you start the interview.",
+        ))
+
+
+def _issue_voice_credential(profile: CandidateProfile, research: ResearchBrief | None) -> None:
+    state = st.session_state
+    inflight = state.voice_issue_inflight
+    token = object()
+    if inflight.setdefault("credential", token) is not token:
+        return
+    try:
+        interview_id = state.interview_session_id
+        attempt_id = state.voice_attempt_id
+        ack = state.voice_acknowledgement
+        instructions = build_realtime_instructions(profile, research)
+        session_settings = _settings()
+        voice = session_settings.voice or state.interview_voice or random.choice(RANDOM_INTERVIEW_VOICES)
+        if voice not in REALTIME_VOICE_PRESETS:
+            st.error(_t("OPENAI_REALTIME_VOICE 不是受支持的预设音色。",
+                        "OPENAI_REALTIME_VOICE must be a supported preset voice."))
+            return
+        session_settings = session_settings.model_copy(update={"voice": voice})
+        with st.spinner(_t("正在准备语音面试…", "Preparing the voice interview…")):
+            credential = create_realtime_credential(
+                session_settings, instructions=instructions,
+                push_to_talk=state.voice_input_mode == "手动完成回答", language=profile.language,
+            )
+        if (
+            state.profile is not profile
+            or (state.interview_session_id, state.voice_attempt_id) != (interview_id, attempt_id)
+            or state.voice_acknowledgement != ack
+        ):
+            return
+        state.interview_voice = session_settings.voice
+        state.realtime_secret = credential.value
+        state.realtime_model_for_secret = credential.model
+        state.realtime_secret_expires_at = credential.expires_at
+        state.voice_attempt_id = uuid.uuid4().hex
+        state.voice_acknowledgement = None
+        st.rerun()
+    except Exception:
+        st.error(_t("无法签发语音凭据。请检查 OpenAI 配置后重试。", "Could not issue a voice credential. Check the OpenAI configuration and retry."))
+    finally:
+        inflight.pop("credential", None)
+
+
+def _voice_connection_failure(interview_id: str, attempt_id: str) -> str | None:
+    component = st.session_state.get(f"realtime_interview_{interview_id}", {}) or {}
+    failure = component.get("connection_failure")
+    if (
+        isinstance(failure, dict)
+        and failure.get("interview_id") == interview_id
+        and failure.get("attempt_id") == attempt_id
+        and failure.get("reason") in ("expired", "handshake")
+    ):
+        return failure["reason"]
+    return None
+
+
+def _voice_panel(profile: CandidateProfile, research: ResearchBrief | None) -> None:
     st.divider()
     _section_header(_t("实时语音面试", "Live voice interview"), _t("自我介绍 → 简历深挖 → 行为问题 → 专业问题 → 候选人提问与结束", "Introduction → Resume → Behavioral → Technical → Your questions"))
-    # The client secret expires after about 10 minutes, but that expiry only
-    # limits creating a new WebRTC connection. Clearing it after the connection
-    # is established would unmount the component and terminate an active
-    # interview on the next transcript rerun.
+    answer_labels = {"自动语音": _t("自动语音", "Automatic"), "手动完成回答": _t("手动完成回答", "Finish answer manually")}
     st.radio(
         _t("回答方式", "Answer mode"),
         ["自动语音", "手动完成回答"],
-        format_func=lambda value: _t(value, {"自动语音": "Automatic", "手动完成回答": "Finish answer manually"}[value]),
+        format_func=answer_labels.__getitem__,
         key="voice_input_mode",
         horizontal=True,
         disabled=bool(st.session_state.realtime_secret),
@@ -390,71 +635,99 @@ def _voice_panel(profile: CandidateProfile, research: ResearchBrief) -> None:
     )
     if not st.session_state.realtime_secret:
         st.info(_t("语音服务已由平台配置。点击下方按钮准备本次实时面试连接。", "Prepare a secure connection to start your voice interview."))
+        _voice_data_notice(research)
         if st.button(_t("初始化安全语音连接", "Initialize secure voice connection"), type="primary"):
-            try:
-                instructions = build_realtime_instructions(profile, research)
-                session_settings = _settings().model_copy(
-                    update={"voice": st.session_state.interview_voice or random.choice(("marin", "cedar", "coral", "sage", "verse", "alloy"))}
-                )
-                st.session_state.interview_voice = session_settings.voice
-                with st.spinner(_t("正在准备语音面试…", "Preparing the voice interview…")):
-                    credential = create_realtime_credential(
-                        session_settings,
-                        instructions=instructions,
-                        push_to_talk=st.session_state.voice_input_mode == "手动完成回答",
-                        language=profile.language,
-                    )
-                st.session_state.realtime_secret = credential.value
-                st.session_state.realtime_model_for_secret = credential.model
-                st.rerun()
-            except Exception as exc:
-                st.error(f"{_t('无法初始化语音会话', 'Could not initialize voice session')}: {exc}")
+            _issue_voice_credential(profile, research)
         return
     session_id = st.session_state.interview_session_id or uuid.uuid4().hex
     st.session_state.interview_session_id = session_id
-    component_state = st.session_state.get(f"realtime_interview_{session_id}", {})
-    saved_result = component_state.get("result") or {}
-    result = realtime_voice_component(
+    if not st.session_state.voice_attempt_id:
+        st.session_state.voice_attempt_id = uuid.uuid4().hex
+    ack = st.session_state.voice_acknowledgement
+    attempt_id = st.session_state.voice_attempt_id
+    failure = None if ack else _voice_connection_failure(session_id, attempt_id)
+    if failure:
+        st.warning(_t("语音凭据已过期。", "The voice credential expired.") if failure == "expired" else
+                   _t("语音握手失败。可用相同资料原地重试。", "The voice handshake failed. You can retry with the same details."))
+        _voice_data_notice(research)
+        if st.button(_t("换发语音凭据", "Renew voice credential"), type="primary"):
+            _issue_voice_credential(profile, research)
+    if ack and ack.get("status") in ("saved", "cancelled"):
+        if st.button(_t("使用相同资料再面试", "Interview again with the same details")):
+            _reset_voice_attempt(uuid.uuid4().hex)
+            st.rerun()
+    saved_record = next((record for record in st.session_state.session_records if record.get("id") == session_id), {})
+    realtime_voice_component(
         client_secret=st.session_state.realtime_secret,
         model=st.session_state.realtime_model_for_secret,
+        interview_id=session_id,
+        attempt_id=attempt_id,
+        expires_at=st.session_state.realtime_secret_expires_at,
+        connection_failure=failure,
+        acknowledgement=ack,
         language=profile.language,
         push_to_talk=st.session_state.voice_input_mode == "手动完成回答",
-        initial_turns=list(saved_result.get("turns", []) or []),
+        initial_turns=saved_record.get("turns", []),
         key=f"realtime_interview_{session_id}",
     )
-    completed = _result_value(result, "result", None)
-    if completed:
-        _sync_component_record(profile, completed)
-    st.caption(_t("连接建立后可持续完成整场面试；请勿刷新页面或切换导航。浏览器拒绝麦克风或网络阻止 WebRTC 时，连接会中断。音频默认不保存。", "Keep this page open during the interview. Microphone permission and a WebRTC connection are required. Audio is not saved by default."))
+    st.caption(_t("连接建立后可持续完成整场面试；请勿刷新页面或切换导航。浏览器拒绝麦克风或网络阻止 WebSocket 时，连接会中断。音频默认不保存。", "Keep this page open during the interview. Microphone permission and a WebSocket connection are required. Audio is not saved by default."))
 
 
-def _result_value(result, name: str, default=None):
-    if isinstance(result, dict):
-        return result.get(name, default)
-    return getattr(result, name, default)
-
-
-def _sync_component_record(profile: CandidateProfile, result) -> None:
-    turns = list(_result_value(result, "turns", []) or [])
-    if not turns:
+def _receive_voice_result() -> None:
+    """Accept the terminal component value before rendering either page."""
+    state = st.session_state
+    if not state.profile or not state.interview_session_id or not state.voice_attempt_id:
         return
-    session_id = st.session_state.interview_session_id
-    record = {
-        "id": session_id,
-        "company": profile.company_name,
-        "role": profile.role_name,
-        "mode": profile.mode.value,
-        "language": profile.language,
-        "job_description": profile.job_description,
-        "turns": turns,
-        "ended_at": str(_result_value(result, "ended_at", "") or ""),
+    component = state.get(f"realtime_interview_{state.interview_session_id}", {}) or {}
+    result = component.get("result")
+    if result:
+        _sync_component_record(state.profile, result)
+
+
+def _sync_component_record(profile: CandidateProfile, result: dict) -> None:
+    state = st.session_state
+    session_id = state.interview_session_id
+    attempt_id = state.voice_attempt_id
+    if not isinstance(result, dict) or not attempt_id or (
+        result.get("interview_id"), result.get("attempt_id"), result.get("snapshot_id")
+    ) != (session_id, attempt_id, attempt_id):
+        return
+    turns = result.get("turns")
+    if not isinstance(turns, list) or any(
+        not isinstance(turn, dict)
+        or turn.get("speaker") not in ("candidate", "interviewer")
+        or not isinstance(turn.get("text"), str)
+        for turn in turns
+    ):
+        return
+    snapshot = {key: result.get(key) for key in ("turns", "incomplete", "ended_at", "reason")}
+    fingerprint = hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
+    records = state.session_records
+    existing = next((record for record in records if record.get("id") == session_id), None)
+    previous_ack = state.get("voice_acknowledgement") or {}
+    if existing is None and previous_ack.get("snapshot_id") == attempt_id and previous_ack.get("status") == "cancelled":
+        return
+    if existing is None and not turns and snapshot["reason"] == "cancelled":
+        state.voice_acknowledgement = {"snapshot_id": attempt_id, "status": "cancelled"}
+        return
+    if existing is None:
+        records.append({
+            "id": session_id,
+            "company": profile.company_name,
+            "role": profile.role_name,
+            "mode": profile.mode.value,
+            "language": profile.language,
+            "job_description": profile.job_description,
+            "turns": [dict(turn) for turn in turns],
+            "incomplete": bool(snapshot["incomplete"]),
+            "ended_at": str(snapshot["ended_at"] or ""),
+            "end_reason": snapshot["reason"],
+            "snapshot_fingerprint": fingerprint,
+        })
+    state.voice_acknowledgement = {
+        "snapshot_id": attempt_id,
+        "status": "saved" if existing is None or existing.get("snapshot_fingerprint") == fingerprint else "conflict",
     }
-    records = st.session_state.session_records
-    position = next((index for index, item in enumerate(records) if item.get("id") == session_id), None)
-    if position is None:
-        records.append(record)
-    else:
-        records[position] = record
 
 
 def _records_page() -> None:
@@ -463,11 +736,6 @@ def _records_page() -> None:
         unsafe_allow_html=True,
     )
     records = st.session_state.session_records
-    session_id = st.session_state.interview_session_id
-    component_state = st.session_state.get(f"realtime_interview_{session_id}", {}) if session_id else {}
-    completed = component_state.get("result") or {}
-    if completed.get("turns") and st.session_state.profile:
-        _sync_component_record(st.session_state.profile, completed)
     if not records:
         st.info(_t("还没有面试记录。请先在“AI 面试”中开始一次语音面试。", "No records yet. Start a voice interview first."))
         return
@@ -480,24 +748,44 @@ def _records_page() -> None:
     st.write("")
     for index, record in enumerate(reversed(records), start=1):
         with st.expander(f"{record['company']} · {record['role']} · #{index}", expanded=index == 1):
+            if record.get("incomplete"):
+                st.warning(_t("本次语音连接或转写未完整结束。评分仅涵盖已完成转写的回答。", "The voice session or transcription was interrupted. Feedback covers only answers with a completed transcript."))
             for turn in record.get("turns", []):
                 speaker = _t("你", "You") if turn.get("speaker") == "candidate" else _t("AI 面试官", "AI interviewer")
-                st.markdown(f"**{speaker}**  {turn.get('text', '')}")
+                partial = _t("（转写未完成）", " (partial transcript)") if turn.get("final") is False else ""
+                st.markdown(f"**{speaker}{partial}**  {turn.get('text', '')}")
                 if turn.get("feedback"):
                     st.success(turn["feedback"])
             transcript = "\n\n".join(
-                f"{'Candidate' if t.get('speaker') == 'candidate' else 'AI Interviewer'}: {t.get('text','')}"
-                for t in record.get("turns", [])
+                f"{'Candidate' if turn.get('speaker') == 'candidate' else 'AI Interviewer'}"
+                f"{' (partial transcript)' if turn.get('final') is False else ''}: {turn.get('text', '')}"
+                for turn in record.get("turns", [])
             )
             st.download_button(_t("下载文字记录", "Download transcript"), transcript, file_name="interview-transcript.md", mime="text/markdown", key=f"download-{index}")
             record_language = record.get("language", "zh")
             st.caption(_t("面试和报告语言：", "Interview and report language: ") + ("English" if record_language == "en" else "中文"))
-            record_id = record.get("id", f"legacy-{index}")
-            review = st.session_state.interview_reviews.get(record_id)
-            if review is None and st.button(_t("生成改善建议", "Generate feedback"), key=f"review-{record_id}", type="primary"):
+            record_id = record.get("id") or f"legacy-position-{len(records) - index}"
+            review_key = (record_id, review_fingerprint(record))
+            reviews = st.session_state.interview_reviews
+            review = reviews.get(review_key)
+            historical = reviews.get(record.get("id")) if record.get("id") else None
+            if historical is not None and review is None:
+                st.caption(_t("历史复盘的原始转写版本无法确认。", "The original transcript version of this historical review is unverified."))
+                st.write(historical.summary)
+            _, assessed_answers, total_answers = prepare_transcript(record.get("turns", []))
+            if review is None and assessed_answers:
+                st.caption(_t(
+                    f"生成复盘会将最多前 {MAX_TURNS} 个已完成轮次的转写、公司、岗位、岗位 JD、练习模式及面试语言发送给 OpenAI。其中最多 {MAX_ANSWERS} 条候选人回答参与评分。",
+                    f"Generating feedback sends OpenAI up to the first {MAX_TURNS} completed turns, plus the company, role, job description, practice mode, and interview language. Up to {MAX_ANSWERS} candidate answers are scored.",
+                ))
+            if review is None and st.button(
+                _t("生成改善建议", "Generate feedback"), key=f"review-{record_id}",
+                type="primary", disabled=not assessed_answers,
+                help=_t("需要至少一条完整回答。", "At least one complete answer is needed.") if not assessed_answers else None,
+            ):
                 try:
                     with st.spinner(_t("正在根据文字记录生成复盘…", "Generating feedback from the transcript…")):
-                        st.session_state.interview_reviews[record_id] = generate_interview_review(
+                        reviews[review_key] = generate_interview_review(
                             _settings(),
                             company=record["company"],
                             role=record["role"],
@@ -509,11 +797,9 @@ def _records_page() -> None:
                     st.rerun()
                 except Exception as exc:
                     st.error(f"{_t('复盘生成失败', 'Feedback generation failed')}: {exc}")
-            if st.session_state.interview_reviews.get(record_id) is not None:
-                review = st.session_state.interview_reviews[record_id]
+            if review is not None:
                 st.markdown(_t("### AI 改善建议", "### AI feedback"))
                 st.write(review.summary)
-                _, assessed_answers, total_answers = prepare_transcript(record.get("turns", []))
                 averages, overall = score_summary(review)
                 rated_dimensions = sum(value is not None for value in averages.values())
                 if overall is not None:
@@ -579,59 +865,47 @@ def _records_page() -> None:
                 )
 
 
+def _deployment_setting(name: str, default: str = "") -> str:
+    return environment_value(name) or st.session_state.get(SECRET_FIELDS[name], "").strip() or default
+
+
 def _firecrawl_api_key() -> str:
-    key = os.getenv("FIRECRAWL_API_KEY", "").strip() or st.session_state.firecrawl_secret_api_key.strip()
+    key = _deployment_setting("FIRECRAWL_API_KEY")
     if not key:
         raise ValueError(_t("平台尚未配置 Firecrawl。请由部署者在 Streamlit Secrets 中设置 FIRECRAWL_API_KEY。", "Firecrawl is not configured. Set FIRECRAWL_API_KEY in Streamlit Secrets."))
     return key
 
 
 def _settings() -> OpenAIProductSettings:
-    env = os.environ
+    defaults = OpenAIProductSettings()
     return OpenAIProductSettings(
-        api_key=(
-            env.get("OPENAI_API_KEY", "").strip()
-            or st.session_state.openai_secret_api_key.strip()
-        ),
-        text_model=(
-            env.get("OPENAI_TEXT_MODEL", "").strip()
-            or st.session_state.openai_secret_text_model.strip()
-            or "gpt-5.4-mini"
-        ),
-        realtime_model=(
-            env.get("OPENAI_REALTIME_MODEL", "").strip()
-            or st.session_state.openai_secret_realtime_model.strip()
-            or "gpt-realtime"
-        ),
-        voice=(
-            env.get("OPENAI_REALTIME_VOICE", "").strip()
-            or st.session_state.openai_secret_voice.strip()
-            or "marin"
-        ),
-        base_url="https://api.openai.com/v1",
+        api_key=_deployment_setting("OPENAI_API_KEY"),
+        text_model=_deployment_setting("OPENAI_TEXT_MODEL", defaults.text_model),
+        review_model=_deployment_setting("OPENAI_REVIEW_MODEL", defaults.review_model),
+        realtime_model=_deployment_setting("OPENAI_REALTIME_MODEL", defaults.realtime_model),
+        voice=_deployment_setting("OPENAI_REALTIME_VOICE"),
+        base_url=defaults.base_url,
     )
 
 
+def _reset_voice_attempt(interview_id: str) -> None:
+    state = st.session_state
+    state.realtime_secret = ""
+    state.realtime_model_for_secret = ""
+    state.realtime_secret_expires_at = None
+    state.interview_session_id = interview_id
+    state.voice_attempt_id = ""
+    state.interview_voice = ""
+    state.voice_acknowledgement = None
+
+
 def _reset_preparation() -> None:
+    _detach_resume(reset_upload=True)
     st.session_state.profile = None
     st.session_state.research = None
-    st.session_state.realtime_secret = ""
-    st.session_state.realtime_model_for_secret = ""
-    st.session_state.interview_voice = ""
-    st.session_state.interview_session_id = ""
-
-
-# Compatibility helpers kept for original state-machine regression tests.
-def _load_uploaded_pdf(data: bytes) -> None:
-    signature = hashlib.sha256(data).hexdigest()
-    if signature == st.session_state.get("resume_signature", ""):
-        return
-    result = parse_pdf(data)
-    st.session_state.resume_signature = signature
-    st.session_state.resume_result = result
-    if result.text:
-        st.session_state.resume_text = result.text
-        st.session_state.resume_draft = result.text
+    st.session_state.research_last_failure = None
+    st.session_state.research_skipped = False
+    _reset_voice_attempt("")
 
 
 def interview_progress(controller) -> tuple[float, str]:

@@ -1,10 +1,13 @@
 """Evidence-backed practice rubric for dynamically generated voice interviews."""
 
+import hashlib
+import json
 import re
 from typing import Any
 
 from coach.product_models import InterviewReview, REVIEW_DIMENSIONS
 
+REVIEW_RULES_VERSION = 1
 MAX_ANSWERS = 10
 MAX_TURNS = 120
 MAX_ANSWER_CHARS = 8000
@@ -46,13 +49,26 @@ If textual evidence is insufficient, use score=null, not zero. Fluent language d
 """
 
 
+def review_fingerprint(record: dict[str, Any]) -> str:
+    """Identify the ordered transcript and job context a review is bound to."""
+    context = {key: record[key] for key in ("company", "role", "mode")}
+    context["job_description"] = record.get("job_description", "")
+    context["language"] = record.get("language", "zh")
+    context["rules_version"] = REVIEW_RULES_VERSION
+    context["turns"] = [
+        [turn.get("speaker"), turn.get("text"), turn.get("final") is not False]
+        for turn in record.get("turns", [])
+    ]
+    return hashlib.sha256(json.dumps(context, sort_keys=True).encode()).hexdigest()
+
+
 def prepare_transcript(turns: list[dict[str, Any]]) -> tuple[list[dict[str, str]], dict[str, str], int]:
     """Assign stable IDs, bound model input, and report full candidate-answer count."""
     transcript: list[dict[str, str]] = []
     answers: dict[str, str] = {}
     total_answers = 0
     interviewer_count = 0
-    for index, turn in enumerate(turns):
+    for index, turn in enumerate(turn for turn in turns if turn.get("final") is not False):
         speaker = str(turn.get("speaker", ""))
         text = str(turn.get("text", "")).strip()
         if not text or speaker not in {"candidate", "interviewer"}:
