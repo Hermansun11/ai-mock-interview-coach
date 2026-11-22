@@ -5,6 +5,7 @@ from enum import Enum
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator, model_validator
+from typing_extensions import TypedDict
 
 
 class InterviewMode(str, Enum):
@@ -149,6 +150,17 @@ class ImprovedAnswer(BaseModel):
     text: str = Field(min_length=1)
 
 
+class ReviewCoverage(TypedDict):
+    total_answers: int
+    assessed_answers: int
+    total_turns: int
+    covered_turns: int
+    complete: bool
+    failed_batches: int
+    synthesis_complete: bool
+    unassessed_answer_ids: list[str]
+
+
 class InterviewReview(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -156,8 +168,9 @@ class InterviewReview(BaseModel):
     strengths: list[str] = Field(min_length=1, max_length=3)
     improvements: list[str] = Field(min_length=1, max_length=3)
     action_plan: list[str] = Field(min_length=1, max_length=3)
-    answer_reviews: list[AnswerReview] = Field(min_length=1, max_length=10)
+    answer_reviews: list[AnswerReview]
     improved_answer: ImprovedAnswer | None
+    coverage: ReviewCoverage | None = None
 
 
 class OpenAIProductSettings(BaseModel):

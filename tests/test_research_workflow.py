@@ -59,6 +59,19 @@ def test_summary_retries_keep_discovery_and_never_repeat_search(monkeypatch):
     assert page.session_state["firecrawl_search_runs"] == 1
 
 
+def test_explicit_refresh_failure_keeps_previous_sources_and_summary(monkeypatch):
+    page, search, summary, _ = prepared(monkeypatch)
+    button(page, "搜索公开面经").click().run()
+    button(page, "整理面经摘要").click().run()
+    original = page.session_state["research"]
+    search.side_effect = RuntimeError("offline search failure")
+    button(page, "刷新搜索结果").click().run()
+    assert not page.exception
+    assert page.session_state["research"] == original
+    assert (search.call_count, summary.call_count) == (8, 1)
+    assert any("仍可使用上一次的搜索结果" in notice.value for notice in page.warning)
+
+
 def test_skip_uses_confirmed_resume_and_jd_without_search_or_summary(monkeypatch):
     page, search, summary, sign = prepared(monkeypatch)
     button(page, "跳过面经").click().run()

@@ -35,6 +35,7 @@ def test_realtime_uses_speaker_safe_vad_and_selected_voice(monkeypatch):
     vad = session["audio"]["input"]["turn_detection"]
     assert vad["type"] == "semantic_vad"
     assert vad["eagerness"] == "low"
+    assert vad["create_response"] is False
     assert vad["interrupt_response"] is False
     assert session["audio"]["output"]["voice"] == "coral"
     assert result.value == "temporary"

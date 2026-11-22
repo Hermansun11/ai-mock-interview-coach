@@ -32,7 +32,7 @@ Click **End interview** and wait for **Transcript saved**.
 
 ## 4. Records and feedback · 2:55–3:50
 
-Open **Records** and show the interviewer question and the candidate's transcribed answer. Click **Download transcript**. If time and API access allow, explain the disclosure and click **Generate feedback**. Point out the evidence excerpt, one suggestion, and **Download feedback** when the result is ready.
+Open **Records** and show the interviewer question and the candidate's transcribed answer. Click **Download transcript**. If time and API access allow, explain the disclosure and click **Generate review**. Point out the evidence excerpt, one suggestion, and **Download feedback** when the result is ready.
 
 ## 5. Second input and recovery · 3:50–5:10
 

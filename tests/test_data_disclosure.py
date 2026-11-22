@@ -112,7 +112,7 @@ def test_feedback_notice_matches_payload_and_excludes_partial_transcript(monkeyp
 
     extra = [{"speaker": "candidate", "text": f"Extra complete answer {i}"} for i in range(3, 12)]
     review = fake_review()
-    for i in range(3, 11):
+    for i in range(3, 12):
         answer = deepcopy(review["answer_reviews"][0])
         answer["answer_id"] = f"A{i}"
         for dimension in answer["dimensions"]:
@@ -121,7 +121,18 @@ def test_feedback_notice_matches_payload_and_excludes_partial_transcript(monkeyp
 
     def respond(**payload):
         sent.append(payload)
-        return SimpleNamespace(output_text=json.dumps(review))
+        data = json.loads(payload["input"].splitlines()[-1])
+        response = deepcopy(review)
+        if payload["text"]["format"]["name"] == "interview_review":
+            response["answer_reviews"] = [
+                answer for answer in review["answer_reviews"] if answer["answer_id"] in data["score_answer_ids"]
+            ]
+            if "A1" not in data["score_answer_ids"]:
+                response["improved_answer"] = None
+        else:
+            assert payload["text"]["format"]["name"] == "interview_review_synthesis"
+            del response["answer_reviews"]
+        return SimpleNamespace(output_text=json.dumps(response))
 
     monkeypatch.setattr(app, "_load_secret_defaults", lambda: None)
     monkeypatch.setattr(openai_service, "_client", lambda settings: SimpleNamespace(responses=SimpleNamespace(create=respond)))
@@ -133,19 +144,25 @@ def test_feedback_notice_matches_payload_and_excludes_partial_transcript(monkeyp
         "turns": [*TURNS, *extra, {"speaker": "candidate", "text": "Private incomplete utterance", "final": False}],
     }]
     page.run()
-    assert_notice(page, language, "前 120 个已完成轮次的转写、公司、岗位、岗位 JD、练习模式及面试语言", "the first 120 completed turns, plus the company, role, job description, practice mode, and interview language")
-    assert_notice(page, language, "最多 10 条候选人回答参与评分", "Up to 10 candidate answers are scored")
+    assert_notice(page, language, "已完成的转写、公司、岗位、岗位 JD、练习模式及面试语言", "completed dialogue, company, role, job description, practice mode, and interview language")
+    assert_notice(page, language, "只有实质回答参与评分", "Only substantive answers are scored")
     assert not sent
-    click(page, language, "生成改善建议", "Generate feedback")
-    assert len(sent) == 1
-    payload = json.loads(sent[0]["input"].splitlines()[-1])
-    assert set(payload) == {"company", "role", "job_description", "mode", "score_answer_ids", "transcript"}
-    assert (payload["company"], payload["role"], payload["job_description"], payload["mode"]) == (COMPANY, ROLE, JD, "simulation")
-    assert [turn["text"] for turn in payload["transcript"]] == [turn["text"] for turn in [*TURNS, *extra]]
-    assert payload["score_answer_ids"] == [f"A{i}" for i in range(1, 11)]
-    assert payload["transcript"][-1]["id"] == "A11"
-    assert ("Write all generated narrative fields" in sent[0]["input"]) == (language == "en")
-    assert FILENAME not in sent[0]["input"] and OCR_TEXT.strip() not in sent[0]["input"]
+    click(page, language, "生成复盘", "Generate review")
+    batches = []
+    for request in sent:
+        payload = json.loads(request["input"].splitlines()[-1])
+        assert (payload["company"], payload["role"], payload["job_description"], payload["mode"], payload["language"]) == (
+            COMPANY, ROLE, JD, "simulation", language,
+        )
+        assert ("Write all generated narrative fields" in request["input"]) == (language == "en")
+        assert all(value not in request["input"] for value in (FILENAME, OCR_TEXT.strip(), "Private incomplete utterance"))
+        if request["text"]["format"]["name"] == "interview_review":
+            batches.append(payload)
+    assert len(batches) > 1
+    assert sent[-1]["text"]["format"]["name"] == "interview_review_synthesis"
+    assert [turn["text"] for batch in batches for turn in batch["transcript"]] == [turn["text"] for turn in [*TURNS, *extra]]
+    assert [answer_id for batch in batches for answer_id in batch["score_answer_ids"]] == [f"A{i}" for i in range(1, 12)]
+    assert batches[-1]["transcript"][-1]["id"] == "A11"
     assert len(page.get("download_button")) == 2
 
 

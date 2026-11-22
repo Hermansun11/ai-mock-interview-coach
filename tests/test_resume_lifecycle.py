@@ -3,9 +3,9 @@
 from pathlib import Path
 
 import pytest
-from streamlit.testing.v1 import AppTest
 
 import app
+from tests.support import streamlit_app
 
 
 SAMPLES = Path(__file__).resolve().parents[1] / "samples"
@@ -14,7 +14,7 @@ EDITED = "My edited resume describes analytics projects and several years of SQL
 
 def setup_page(monkeypatch):
     monkeypatch.setattr(app, "_load_secret_defaults", lambda: None)
-    return AppTest.from_string("import app\napp.main()").run()
+    return streamlit_app().run()
 
 
 def upload(page, name, content, mime="application/pdf"):
@@ -119,7 +119,7 @@ def test_leaving_preparation_page_does_not_remove_attachment_or_draft(monkeypatc
 @pytest.mark.parametrize("had_attachment", [False, True])
 def test_legacy_draft_migration_releases_unverified_old_attachments(monkeypatch, had_attachment):
     monkeypatch.setattr(app, "_load_secret_defaults", lambda: None)
-    page = AppTest.from_string("import app\napp.main()")
+    page = streamlit_app()
     page.session_state["resume_text"] = EDITED
     page.session_state["session_records"] = [{"id": "finished", "turns": []}]
     if had_attachment:

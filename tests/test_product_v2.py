@@ -90,7 +90,8 @@ def test_simulation_and_training_prompts_have_distinct_feedback_rules():
     ))
 
     assert "Do not coach" in simulation
-    assert "After every candidate answer" in training
+    assert "Coaching is delivered separately in writing" in training
+    assert "Never speak scores, coaching, suggested improvements, or sample answers" in training
     for section in ("Self-introduction", "Resume deep dive", "Behavioral questions", "Professional questions"):
         assert section in simulation
         assert section in training

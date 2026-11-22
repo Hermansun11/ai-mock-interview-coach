@@ -15,15 +15,14 @@ def test_submission_allowlist_and_reproducibility(tmp_path):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes((ROOT / name).read_bytes())
     included = [
-        "coach/module.py", "tests/test_module.py", "samples/resume.pdf",
-        "samples/failure.txt", "docs/demo-slides.md", "scripts/build_project2_zip.py",
+        "coach/module.py", "tests/test_module.py", "docs/demo-slides.md", "scripts/build_project2_zip.py",
     ]
     excluded = [
         ".env", ".env.local", ".streamlit/secrets.toml", ".git/config",
         ".venv/lib/module.py", "venv/lib/module.py", "coach/__pycache__/module.py",
         "tests/.pytest_cache/test.py", "docs/.DS_Store", "docs/.vscode/settings.md",
         "samples/credentials.txt", "samples/secrets.txt", "samples/.env.txt",
-        "samples/private_key.txt", "samples/cache/resume.txt", "coach/run.log",
+        "samples/private_key.txt", "samples/cache/resume.txt", "samples/my_resume.pdf", "coach/run.log",
         "project2.zip", "docs/notes.md~", "uploads/customer.pdf", "tests/local-only.cjs",
     ]
     for name in included + excluded:
@@ -67,7 +66,11 @@ def test_extracted_package_runs_the_offline_node_voice_suite(tmp_path):
     packet = build_archive(stage)
     extracted = tmp_path / "extracted"
     with ZipFile(packet) as archive:
-        assert "tests/voice_manual_turn.test.cjs" in archive.namelist()
+        names = set(archive.namelist())
+        assert {"Start-MockMate.cmd", "scripts/windows_web_app.py", "scripts/build_desktop.py",
+                "tests/voice_manual_turn.test.cjs"} <= names
+        assert not {"scripts/build_windows_client.py", "scripts/windows_host.py", "scripts/mockmate-installer.iss"} & names
+        assert not any(name.startswith("desktop/windows/") for name in names)
         archive.extractall(extracted)
     result = subprocess.run(
         [node, "--test", "tests/voice_manual_turn.test.cjs"],

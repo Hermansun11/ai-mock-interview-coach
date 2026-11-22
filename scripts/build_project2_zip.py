@@ -1,16 +1,21 @@
 """Build the course archive from an explicit allowlist; never traverse local state."""
 
+import argparse
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = (
-    "app.py", "voice_component.py", "README.md", "requirements.txt", "runtime.txt", "PLAN.md", "pytest.ini",
+    "app.py", "voice_component.py", "workspace_component.py", "service_settings.py", "product_ui.py", "review_view.py", "README.md",
+    "requirements.txt", "requirements-desktop.txt", "runtime.txt", "PLAN.md", "pytest.ini", "Start-MockMate.cmd",
     ".env.example", ".streamlit/config.toml", ".streamlit/secrets.toml.example", ".gitignore",
     "tests/voice_manual_turn.test.cjs",
+    "samples/data_analyst_jd.txt", "samples/data_analyst_resume.pdf", "samples/data_analyst_resume.txt",
+    "samples/software_engineer_jd.txt", "samples/software_engineer_resume.pdf", "samples/software_engineer_resume.txt",
+    "samples/failure_empty.pdf", "samples/failure_empty_paste.txt", "samples/failure_unreadable.pdf",
 )
 TREES = {
-    "coach": {".py"}, "tests": {".py"}, "samples": {".txt", ".pdf"},
+    "coach": {".py"}, "tests": {".py"},
     "docs": {".md", ".pdf", ".pptx"}, "scripts": {".py"},
 }
 EXCLUDED_DIRS = {
@@ -42,11 +47,11 @@ def submission_paths(root: Path) -> list[Path]:
     return sorted(paths, key=lambda path: path.relative_to(root).as_posix())
 
 
-def build_archive(root: Path = ROOT) -> Path:
+def build_archive(root: Path = ROOT, *, output: Path | None = None) -> Path:
     root = root.absolute()
     paths = submission_paths(root)
-    destination = root / "project2.zip"
-    temporary = root / "project2.zip.tmp"
+    destination = output.absolute() if output is not None else root / "project2.zip"
+    temporary = destination.with_name(destination.name + ".tmp")
     try:
         with ZipFile(temporary, "w", compression=ZIP_DEFLATED, compresslevel=9) as archive:
             for path in paths:
@@ -62,7 +67,9 @@ def build_archive(root: Path = ROOT) -> Path:
 
 
 if __name__ == "__main__":
-    output = build_archive()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, help="Write a candidate archive without replacing project2.zip.")
+    output = build_archive(output=parser.parse_args().output)
     with ZipFile(output) as archive:
         print(f"Built {output.name} ({len(archive.namelist())} files)")
         print("\n".join(archive.namelist()))
