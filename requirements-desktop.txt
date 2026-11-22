@@ -1,0 +1,5 @@
+-r requirements.txt
+streamlit>=1.67,<1.68
+keyring>=25.7,<26
+pyinstaller>=6.19,<7
+pyobjc-framework-WebKit>=11,<13; sys_platform == "darwin"

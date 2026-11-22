@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 from coach.resume_parser import parse_pasted_text, parse_pdf
 from tests.pdf_factory import blank_pdf, encrypted_pdf, text_pdf
 
@@ -88,3 +90,29 @@ def test_pdf_normalization_rejoins_hyphenated_continuations():
     assert _normalize_pdf_text('Experience\nBuilt a dash-\nboard for partners.\nSkills\nSQL') == (
         'Experience\nBuilt a dashboard for partners.\nSkills\nSQL'
     )
+
+
+def test_wrapped_pdf_samples_match_their_plain_text_words():
+    for name in ("data_analyst_resume", "software_engineer_resume"):
+        actual = parse_pdf((ROOT / "samples" / f"{name}.pdf").read_bytes())
+        expected = (ROOT / "samples" / f"{name}.txt").read_text()
+        assert actual.error is None
+        assert actual.text.split() == expected.split()
+
+
+@pytest.mark.xfail(strict=True, reason="B15 deferred: short words at PDF line breaks can still be joined")
+def test_ordinary_wrapped_short_words_keep_their_boundaries():
+    result = parse_pdf(text_pdf("We used\ndata from\nsales"))
+    assert result.error is None
+    assert result.text == "We used data from sales"
+
+
+@pytest.mark.xfail(strict=True, reason="B15 deferred: another paragraph's indentation cannot prove a split word")
+def test_equal_width_with_other_paragraph_indentation_preserves_word_boundaries():
+    lines = ["Started with " + "team " * 14 + "we used", "data weekly.",
+             "Worked with " + "some " * 14 + "you used", " metrics weekly."]
+    assert len(lines[0]) == len(lines[2])
+    result = parse_pdf(text_pdf("\n".join(lines)))
+    assert result.error is None
+    assert "we used data weekly." in result.text
+    assert "you used metrics weekly." in result.text

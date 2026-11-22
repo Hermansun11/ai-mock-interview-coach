@@ -1,4 +1,6 @@
-streamlit>=1.39,<2
+streamlit>=1.67,<2
 pypdf>=5.1,<6
+python-docx>=1.1,<2
 pydantic>=2.7,<3
+openai>=2.20,<3
 pytest>=8.2,<9

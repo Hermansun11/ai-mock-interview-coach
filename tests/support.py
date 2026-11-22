@@ -22,6 +22,15 @@ RESUME = (
 )
 
 
+def streamlit_app():
+    from streamlit.testing.v1 import AppTest
+
+    page = AppTest.from_string("import app\napp.main()", default_timeout=20)
+    # AppTest has no JavaScript runtime. Supply the same receipt as an empty browser.
+    page.session_state["browser_workspace"] = {"restored": {"available": True}}
+    return page
+
+
 def manual_plan(*, hypothetical: bool = False) -> InterviewPlan:
     third = (
         MainQuestion(

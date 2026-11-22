@@ -14,16 +14,17 @@ class Session(dict):
 
 def test_changed_pdf_bytes_refresh_preview_and_unchanged_bytes_keep_edits(monkeypatch):
     session = Session()
+    session.resume_attachment = None
     monkeypatch.setattr(app, "st", SimpleNamespace(session_state=session))
     parser = Mock(side_effect=[ParseResult("first resume", []), ParseResult("other resume", [])])
-    monkeypatch.setattr(app, "parse_pdf", parser)
-    # Filename is deliberately irrelevant; both uploads have equal byte length.
-    app._load_uploaded_pdf(b"PDF first")
+    monkeypatch.setattr(app, "parse_resume_upload", parser)
+    # The upload identity and filename are unchanged; only the file bytes differ.
+    app._load_resume_upload(b"PDF first", "same.pdf", "fixture")
     assert session.resume_draft == "first resume"
     session.resume_draft = "user edits"
-    app._load_uploaded_pdf(b"PDF first")
+    app._load_resume_upload(b"PDF first", "same.pdf", "fixture")
     assert session.resume_draft == "user edits"
-    app._load_uploaded_pdf(b"PDF other")
+    app._load_resume_upload(b"PDF other", "same.pdf", "fixture")
     assert session.resume_draft == "other resume"
     assert parser.call_count == 2
 
