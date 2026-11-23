@@ -4,9 +4,11 @@ from dataclasses import dataclass
 from io import BytesIO
 import re
 from zipfile import BadZipFile, ZipFile
+import warnings
 
 from docx import Document
 from pypdf import PdfReader
+from PIL import Image
 
 
 @dataclass
@@ -145,6 +147,17 @@ def parse_resume_upload(data: bytes, filename: str) -> ParseResult:
             return _error("The image is empty or unreadable.")
         if len(data) > _MAX_UPLOAD_BYTES:
             return _error("The image exceeds 15MB. Compress it and try again.")
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", Image.DecompressionBombWarning)
+                with Image.open(BytesIO(data)) as image:
+                    if image.format not in {"PNG", "JPEG"}:
+                        return _error("The image format does not match a supported PNG or JPG file. Export it as PNG or JPG and try again.")
+                    image.verify()
+        except (Image.DecompressionBombError, Image.DecompressionBombWarning):
+            return _error("The image resolution is too large. Resize it and try again.")
+        except Exception:
+            return _error("This image could not be read. Upload another PNG or JPG file, or paste the resume text.")
         return ParseResult(text="", warnings=[], needs_vision=True)
     return _error("Unsupported resume format. Upload PDF, DOCX, PNG, JPG, or JPEG.")
 

@@ -187,7 +187,8 @@ def test_missing_key_and_search_cap_keep_skip_available(monkeypatch):
 
     monkeypatch.setattr(app, "_firecrawl_api_key", no_key)
     button(page, "搜索公开面经").click().run()
-    assert any("No Firecrawl key" in error.value for error in page.error)
+    assert any("面经搜索暂未启用" in error.value and "跳过面经" in error.value for error in page.error)
+    assert not any("No Firecrawl key" in error.value for error in page.error)
     assert page.session_state["firecrawl_search_runs"] == 0
     page.session_state["firecrawl_search_runs"] = app.MAX_RESEARCH_SEARCHES
     button(page, "搜索公开面经").click().run()

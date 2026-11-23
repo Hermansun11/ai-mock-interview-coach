@@ -37,7 +37,7 @@ def test_invalid_voice_is_rejected_before_signing(monkeypatch):
     button(page, "跳过面经").click().run()
     button(page, "初始化安全语音连接").click().run()
     assert not sign.called
-    assert any("OPENAI_REALTIME_VOICE" in alert.value for alert in page.error)
+    assert any("语音设置暂不可用" in alert.value for alert in page.error)
 
 
 def test_nested_and_legacy_secrets_are_read_and_endpoint_stays_fixed(monkeypatch):

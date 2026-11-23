@@ -77,13 +77,21 @@ CSS = """
 .stApp [data-testid="stTextInput"] input { min-height:42px; }
 .stApp :is([data-testid="stButton"],[data-testid="stDownloadButton"],[data-testid="stLinkButton"],[data-testid="stFormSubmitButton"]) :is(button,a) {
   min-height:44px; max-width:100%; white-space:normal; border-radius:9px; box-shadow:none;
-  font-weight:650; padding:8px 15px;
+  font-size:15px; line-height:22px; font-weight:650; padding:10px 16px;
+}
+.stApp :is([data-testid="stButton"],[data-testid="stDownloadButton"],[data-testid="stLinkButton"],[data-testid="stFormSubmitButton"]) :is(button,a) p {
+  font-size:15px; line-height:22px; font-weight:650; margin:0;
 }
 .stApp :is([data-testid="stButton"],[data-testid="stDownloadButton"],[data-testid="stLinkButton"],[data-testid="stFormSubmitButton"]) :is(button,a):not(:disabled) { cursor:pointer; }
 .stApp :is(button,a)[kind="primary"] { background:var(--mm-accent); color:white; border-color:var(--mm-accent); }
 .stApp :is(button,a)[kind="primary"]:hover:not(:disabled) { background:#44309f; border-color:#44309f; color:white; }
-.stApp button[kind="secondary"] { background:var(--mm-surface); color:var(--mm-ink); border-color:#c2bacf; }
-.stApp .st-key-profile_remove button { color:var(--mm-danger); }
+.stApp button[kind="secondary"] { background:var(--mm-surface); color:var(--mm-accent); border-color:var(--mm-accent); }
+.stApp button[kind="secondary"]:hover:not(:disabled) { color:var(--mm-accent); border-color:var(--mm-accent); background:var(--mm-accent-soft); }
+.stApp :is([data-testid="stButton"],[data-testid="stDownloadButton"],[data-testid="stLinkButton"],[data-testid="stFormSubmitButton"]) :is(button,a):focus-visible {
+  outline:3px solid #a99ae8; outline-offset:3px;
+}
+.stApp .st-key-profile_remove button { color:var(--mm-danger); border-color:var(--mm-danger); }
+.stApp .st-key-profile_remove button:hover:not(:disabled) { color:var(--mm-danger); border-color:var(--mm-danger); background:var(--mm-danger-soft); }
 .stApp [data-testid="stFileUploaderDropzone"] { border:1px dashed #8c7cab; background:var(--mm-paper); border-radius:11px; padding:14px; }
 .stApp [data-testid="stFileUploaderDropzone"] button { min-height:44px; }
 .stApp :is([data-testid="stExpander"],[data-testid="stAlert"]) { border-radius:11px; }

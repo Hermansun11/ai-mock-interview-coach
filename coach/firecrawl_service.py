@@ -8,11 +8,13 @@ on the server.
 from __future__ import annotations
 
 import json
+import ssl
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlparse
+import certifi
 
 from coach.product_models import ResearchSource
 
@@ -122,7 +124,7 @@ def _post_search(api_key: str, payload: dict[str, Any], timeout_seconds: float) 
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
+        with urllib.request.urlopen(request, timeout=timeout_seconds, context=ssl.create_default_context(cafile=certifi.where())) as response:
             raw = response.read(MAX_RESPONSE_BYTES + 1)
     except urllib.error.HTTPError as exc:
         detail = exc.read(1000).decode("utf-8", "replace")

@@ -782,3 +782,41 @@ test('training ignores an injected simulation clock and keeps its existing termi
     assert.equal(ui.results[0].turns[0].phase,undefined);
   } finally { ui.cleanup(); }
 });
+
+for (const [code, reason, zh, en] of [
+  ['credit_balance_exhausted','quota','额度不足','insufficient quota'],
+  ['insufficient_quota','quota','额度不足','insufficient quota'],
+  ['rate_limit_exceeded','rate_limit','请求较多','Too many voice requests'],
+  ['model_not_found','access','服务权限','check access'],
+  ['server_error','service','暂时不可用','temporarily unavailable'],
+  ['invalid_api_key','expired','失效','no longer valid'],
+]) {
+  for (const language of ['zh','en']) test(`voice failure ${code} is actionable in ${language} and releases the mic`, async () => {
+    const ui = await setup(false, language, {preconnect:true});
+    try {
+      await ui.el('start').onclick();
+      ui.event('error',{error:{code,message:'private data must never be displayed'}});
+      assert.equal(ui.failures[0].reason,reason);
+      assert.ok(ui.el('status').textContent.includes(language === 'zh' ? zh : en));
+      assert.ok(!ui.el('status').textContent.includes('private data'));
+      assert.equal(ui.track.stopped,true);
+      assert.equal(ui.el('start').disabled,true);
+      assert.equal(ui.results.length,0);
+      assert.equal(ui.sent.length,0,'do not send automatic response retries');
+      await endInterview(ui);
+      assert.equal(ui.results[0].reason,'cancelled');
+    } finally { ui.cleanup(); }
+  });
+}
+
+test('quota failure inside a response preserves existing answers and releases the mic', async () => {
+  const ui = await setup(false,'en');
+  try {
+    ui.event('conversation.item.input_audio_transcription.completed',{item_id:'quota-answer',transcript:'Preserve my answer'});
+    ui.event('response.done',{response:{id:'quota-reply',status:'failed',status_details:{error:{code:'credit_balance_exhausted'}}}});
+    assert.equal(ui.failures[0].reason,'quota');
+    assert.equal(ui.results[0].reason,'interrupted');
+    assert.ok(ui.results[0].turns.some(turn=>turn.text==='Preserve my answer'));
+    assert.equal(ui.track.stopped,true);
+  } finally { ui.cleanup(); }
+});

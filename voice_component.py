@@ -91,7 +91,8 @@ _CSS = ".voice-shell{" + css_tokens(VOICE_TOKENS) + "}" + """
 #reply-note { color:#f0d6a4; }
 .controls { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:auto -22px 0; padding:12px 16px; background:var(--surface); border:1px solid var(--line); border-radius:0 0 16px 16px; }
 #stop { margin-left:auto; }
-.voice-shell button { border:1px solid transparent; border-radius:9px; min-height:44px; max-width:100%; padding:8px 13px; font:inherit; font-weight:650; line-height:1.25; cursor:pointer; color:white; background:var(--accent); }
+.voice-shell button { border:1px solid transparent; border-radius:9px; min-height:44px; max-width:100%; padding:10px 16px; font:inherit; font-size:15px; font-weight:650; line-height:22px; cursor:pointer; color:white; background:var(--accent); }
+.voice-shell button:focus-visible { outline:3px solid #a99ae8; outline-offset:3px; }
 .voice-shell button.ghost { color:var(--ink); background:var(--surface); border-color:#c2bacf; }
 .voice-shell button.danger { color:var(--danger); background:#fff; border-color:#d8a9b1; }
 .voice-shell button:not(:disabled):hover { filter:brightness(.91); }
@@ -844,7 +845,32 @@ export default function(component) {
     }
     return false;
   }
+  function serviceFailureReason(error) {
+    if (!error) return null;
+    const code = error.code || error.type;
+    if (['credit_balance_exhausted', 'insufficient_quota', 'billing_hard_limit_reached'].includes(code)
+      || error.type === 'insufficient_quota') return 'quota';
+    if (['rate_limit_exceeded', 'rate_limit_error'].includes(code)) return 'rate_limit';
+    if (['invalid_api_key', 'authentication_error', 'invalid_client_secret', 'token_expired'].includes(code)) return 'expired';
+    if (['permission_denied', 'insufficient_permissions', 'model_not_found'].includes(code)) return 'access';
+    if (['server_error', 'service_unavailable'].includes(code)) return 'service';
+    return null;
+  }
+  function serviceFailureMessage(reason) {
+    const messages = {
+      quota: t('AI 服务额度不足，请检查 API 账号余额后再试。换发凭据无法解决额度问题。', 'The AI service has insufficient quota. Check the API account balance before retrying; renewing credentials will not fix this.'),
+      rate_limit: t('当前语音请求较多，请稍后重试。', 'Too many voice requests right now. Please try again shortly.'),
+      access: t('当前账号无法使用这项语音服务，请联系部署者检查服务权限。', 'This account cannot access the voice service. Ask the app administrator to check access.'),
+      service: t('语音服务暂时不可用，请稍后重试。', 'The voice service is temporarily unavailable. Please try again shortly.'),
+      expired: t('语音访问凭据已失效，请重新连接；若仍失败，请联系部署者检查密钥。', 'The voice credential is no longer valid. Reconnect; if this persists, ask the app administrator to check the key.'),
+    };
+    return messages[reason] || t('暂时无法连接语音服务。请检查网络后重试，也可尝试使用 Chrome。', 'We could not connect to the voice service. Check your network and retry, or try Chrome.');
+  }
   function onEvent(event) {
+    const serviceError = event.type === 'error' ? event.error
+      : event.type === 'response.done' && event.response?.status === 'failed' ? event.response.status_details?.error : null;
+    const serviceReason = serviceFailureReason(serviceError);
+    if (serviceReason) { fail(serviceFailureMessage(serviceReason), serviceReason); return; }
     const id = event.item_id || event.item?.id;
     const eventResponseId = event.response_id || event.response?.id;
     if (handleCoaching(event, eventResponseId) || handleCandidateRoute(event, eventResponseId)) return;
@@ -1159,15 +1185,15 @@ export default function(component) {
   function fail(message, reason) {
     if (closed) return;
     incomplete = true;
+    if (reason) setStateValue('connection_failure', {
+      interview_id:data.interview_id, attempt_id:attemptId, reason,
+    });
     if (turns.length || ending || sessionStarted) submit('interrupted');
     else {
       cleanup();
       start.disabled = Boolean(reason);
       stop.disabled = false;
       state(false, message);
-      if (reason) setStateValue('connection_failure', {
-        interview_id:data.interview_id, attempt_id:attemptId, reason,
-      });
     }
   }
   function maybeFinish() {
@@ -1192,7 +1218,7 @@ export default function(component) {
   }
   if (data.connection_failure) {
     start.disabled = true;
-    state(false, t('请换发凭据后重试连接','Renew the credential to retry the connection'));
+    state(false, serviceFailureMessage(data.connection_failure));
   } else start.disabled = false;
   start.onclick = () => {
     if (start.disabled) return;

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import random
 import re
 import time
@@ -39,6 +40,7 @@ from workspace_component import StoredDiscovery, StoredReview, StoredSimulation,
 from service_settings import SETTINGS_PAGE, show_service_settings
 
 APP_ROOT = Path(__file__).resolve().parent
+logger = logging.getLogger(__name__)
 PAGES = ("AI 面试", "记录")
 EMPTY_DISCOVERY_TTL = 300
 MAX_RESEARCH_SEARCHES = 5
@@ -300,7 +302,7 @@ def _pending_browser_review() -> tuple[dict | None, int | None]:
             saves[key] = (attempt, "failed")
             continue
         stored = StoredReview(record_id=record_id, transcript_version=version,
-                              snapshot_fingerprint=record["snapshot_fingerprint"], report=report)
+                              snapshot_fingerprint=record["snapshot_fingerprint"], report=report.model_dump(mode="json"))
         return stored.model_dump(mode="json"), attempt
     return None, None
 
@@ -327,12 +329,16 @@ def _publish_browser_workspace(container) -> None:
         discovery = _get_discovery((policy, query))
         if discovery and discovery.sources:
             workspace.discovery = StoredDiscovery(
-                policy=policy, query=query, sources=discovery.sources, searched_domains=discovery.searched_domains,
+                policy=policy, query=query, sources=[source.model_dump(mode="json") for source in discovery.sources], searched_domains=discovery.searched_domains,
                 failed_domains=discovery.failed_domains, limitations=discovery.limitations,
             )
             key = _summary_cache_key(profile, discovery.sources, _text_model())
             if key in state.research_summary_cache:
-                workspace.summaries[key] = state.research_summary_cache[key]
+                # Reruns may retain instances from before a module reload. Rebuild
+                # through JSON data so nested models use the storage schema's types.
+                payload = workspace.model_dump(mode="json")
+                payload["summaries"][key] = state.research_summary_cache[key].model_dump(mode="json")
+                workspace = StoredWorkspace.model_validate(payload)
     record = None
     next_save = next(((record_id, attempt) for record_id, (attempt, status)
                       in state.browser_record_saves.items() if status == "pending"), None)
@@ -447,8 +453,9 @@ def _interview_page() -> None:
         f'<div><dt>{_t("目标岗位", "Role")}</dt><dd>{_html(profile.role_name)}</dd></div></dl>'
     )
     locked = _language_locked()
-    edit, reset, _ = st.columns([1, 1, 2])
-    if edit.button(_t("编辑面试资料", "Edit interview details"), disabled=locked):
+    actions = st.container(horizontal=True, wrap=True, gap="small")
+    action_width = 224 if st.session_state.ui_language == "zh" else 320
+    if actions.button(_t("编辑面试资料", "Edit interview details"), type="primary", width=action_width, disabled=locked):
         state = st.session_state
         state.resume_text = state.resume_draft = profile.resume_text
         state.company_name = profile.company_name
@@ -458,7 +465,7 @@ def _interview_page() -> None:
         state.research_skipped = False
         _reset_voice_attempt("")
         st.rerun()
-    if reset.button(_t("重新填写面试资料", "Start new interview"), disabled=locked):
+    if actions.button(_t("重新填写面试资料", "Start new interview"), type="primary", width=action_width, disabled=locked):
         _reset_preparation()
         st.rerun()
     _research_panel(profile)
@@ -477,6 +484,7 @@ def _setup_panel() -> None:
         uploaded = st.file_uploader(
             _t("支持 PDF、Word（.docx）和图片", "PDF, Word (.docx), or image"),
             type=["pdf", "docx", "png", "jpg", "jpeg"],
+            max_upload_size=15,
             key=upload_key,
             on_change=_resume_upload_changed,
             args=(upload_key,),
@@ -494,7 +502,10 @@ def _setup_panel() -> None:
             if result.error:
                 st.error(_resume_message(result.error))
             for warning in result.warnings:
-                st.warning(_resume_message(warning))
+                if warning.startswith("Extracted text can be out of order"):
+                    st.info(_resume_message(warning))
+                else:
+                    st.warning(_resume_message(warning))
             suffix = attachment.filename.rsplit(".", 1)[-1].lower()
             if result.needs_vision and suffix in {"png", "jpg", "jpeg"} and not state.get("resume_text", state.resume_draft).strip():
                 st.caption(_t(
@@ -535,7 +546,7 @@ def _setup_panel() -> None:
 def _resume_message(message: str) -> str:
     zh = {
         "Extracted text can be out of order in multi-column or heavily formatted files. Review and edit it before you start the interview.":
-            "分栏或复杂排版可能打乱提取顺序。请在面试前检查和编辑文字。",
+            "简历文字已提取。复杂排版可能影响文字顺序，建议检查下方预览后继续。",
         "Very little of this file looks like ordinary words. Review the extraction carefully.":
             "文件中可识别文字较少，请核对提取结果。",
         "This file could not be read as a PDF. Paste the resume text to continue.": "无法读取 PDF。可直接粘贴简历文字。",
@@ -552,9 +563,19 @@ def _resume_message(message: str) -> str:
         "No editable text was found in this DOCX. Export it as PDF or upload the resume image directly.": "DOCX 中没有找到可编辑文字。可导出为 PDF 或直接上传图片。",
         "The image is empty or unreadable.": "图片为空或无法读取。",
         "The image exceeds 15MB. Compress it and try again.": "图片超过 15 MB。请压缩后重试。",
+        "This image could not be read. Upload another PNG or JPG file, or paste the resume text.": "暂时无法读取这张图片。请重新上传 PNG 或 JPG 图片，或直接粘贴简历文字。",
+        "The image format does not match a supported PNG or JPG file. Export it as PNG or JPG and try again.": "图片实际格式不受支持。请将图片导出为 PNG 或 JPG 后重新上传。",
+        "The image resolution is too large. Resize it and try again.": "图片分辨率过大。请缩小图片尺寸后重新上传。",
         "Unsupported resume format. Upload PDF, DOCX, PNG, JPG, or JPEG.": "简历格式不受支持。请上传 PDF、DOCX、PNG、JPG 或 JPEG。",
     }
-    return _t(zh.get(message, message), message)
+    en = {
+        "Extracted text can be out of order in multi-column or heavily formatted files. Review and edit it before you start the interview.":
+            "Resume text extracted. Complex layouts may affect the reading order. Review the preview below before continuing.",
+        "This Word document is empty or unreadable.":
+            "We could not read this Word document. Upload another DOCX file or paste your resume text.",
+    }
+    zh["This Word document is empty or unreadable."] = "暂时无法读取这份 Word 文档。请重新上传 DOCX 文件，或直接粘贴简历文字。"
+    return _t(zh.get(message, message), en.get(message, message))
 
 
 def _resume_upload_changed(upload_key: str) -> None:
@@ -621,6 +642,16 @@ def _candidate_profile() -> CandidateProfile:
 def _save_profile() -> None:
     try:
         profile = _candidate_profile()
+    except ValidationError as exc:
+        for message in _profile_validation_messages(exc):
+            st.error(message)
+        return
+    except Exception as exc:
+        logger.error("Profile validation failed (%s)", type(exc).__name__)
+        st.error(_t("暂时无法确认面试资料。请重试，你填写的内容仍在当前页面。",
+                    "We could not confirm your interview details. Try again; your entries are still on this page."))
+        return
+    try:
         st.session_state.interview_mode_label = MODE_LABELS[profile.mode]
         st.session_state.profile = profile
         st.session_state.research = None
@@ -629,7 +660,46 @@ def _save_profile() -> None:
         _reset_voice_attempt(uuid.uuid4().hex)
         st.rerun()
     except Exception as exc:
-        st.error(f"{_t('请检查输入', 'Please check your input')}: {exc}")
+        logger.error("Saving interview profile failed (%s)", type(exc).__name__)
+        st.error(_t("暂时无法保存面试资料。请重试，你填写的内容仍在当前页面。",
+                    "We could not save your interview details. Try again; your entries are still on this page."))
+
+
+def _profile_validation_messages(exc: ValidationError) -> list[str]:
+    """Translate validation metadata without exposing input values or internals."""
+    labels = {
+        "resume_text": _t("简历文字", "Resume text"),
+        "company_name": _t("公司名称", "Company name"),
+        "role_name": _t("准备面试的岗位", "Target role"),
+        "job_description": _t("岗位 JD", "Job description"),
+    }
+    messages = []
+    for error in exc.errors(include_input=False, include_url=False):
+        field = error["loc"][0] if error["loc"] else ""
+        kind = error["type"]
+        if kind == "string_too_long" and field in labels:
+            limit = error.get("ctx", {}).get("max_length", "")
+            message = _t(f"{labels[field]}内容过长，请精简至 {limit} 个字符以内后继续。",
+                         f"{labels[field]} is too long. Shorten it to {limit} characters or fewer to continue.")
+        elif kind in {"string_too_short", "missing"} and field == "resume_text":
+            if not st.session_state.get("resume_draft", "").strip():
+                message = _t("请先上传简历或粘贴简历文字，再确认面试资料。",
+                             "Upload your resume or paste its text before confirming your interview details.")
+            else:
+                limit = error.get("ctx", {}).get("min_length", 80)
+                message = _t(f"简历内容较少，请补充教育、实习或项目经历，至少填写 {limit} 个字符后继续。",
+                             f"Your resume needs more detail. Add education, work or project experience (at least {limit} characters) to continue.")
+        elif kind in {"string_too_short", "missing"} and field == "company_name":
+            message = _t("请填写目标公司名称。", "Enter the name of your target company.")
+        elif kind in {"string_too_short", "missing"} and field == "role_name":
+            message = _t("请填写准备面试的岗位，例如：数据分析师。", "Enter your target role, for example: Data analyst.")
+        else:
+            message = _t("面试资料尚未填写完整，请检查简历、公司名称和岗位后继续。",
+                         "Check your resume, company and target role before continuing.")
+        if message not in messages:
+            messages.append(message)
+    logger.info("Profile needs correction: %s", [(e["loc"], e["type"]) for e in exc.errors(include_input=False, include_url=False)])
+    return messages
 
 
 def _get_discovery(key: tuple[int, str]) -> FirecrawlDiscovery | None:
@@ -662,7 +732,8 @@ def _search_for_profile(profile: CandidateProfile, key: tuple[int, str], *, refr
         try:
             api_key = _firecrawl_api_key()
         except ValueError as exc:
-            st.error(str(exc))
+            st.error(_t("面经搜索暂未启用。你可以选择“跳过面经”继续，或联系部署者完成服务配置。",
+                        "Interview research is not enabled. Choose Skip research to continue, or ask the app administrator to finish setup."))
             return
         with st.spinner(_t("正在搜索公开面经…", "Searching public interview references…")):
             state.firecrawl_search_runs += 1
@@ -698,7 +769,7 @@ def _research_panel(profile: CandidateProfile) -> None:
     _section_header(_t("公开面经", "Public interview references"), _t("查看公开资料，或直接按简历和岗位练习。", "Review public sources or practice using only your resume and role."))
     if state.research_skipped:
         st.info(_t("本次使用简历和岗位资料练习。", "This interview uses your resume and role details."))
-        if not state.realtime_secret and st.button(_t("返回面经准备", "Return to interview research")):
+        if not state.realtime_secret and st.button(_t("返回面经准备", "Return to interview research"), icon=":material/arrow_back:"):
             state.research_skipped = False
             st.rerun()
         return
@@ -890,8 +961,8 @@ def _issue_voice_credential(profile: CandidateProfile, research: ResearchBrief |
         session_settings = _settings()
         voice = session_settings.voice or state.interview_voice or random.choice(RANDOM_INTERVIEW_VOICES)
         if voice not in REALTIME_VOICE_PRESETS:
-            st.error(_t("OPENAI_REALTIME_VOICE 不是受支持的预设音色。",
-                        "OPENAI_REALTIME_VOICE must be a supported preset voice."))
+            st.error(_t("当前语音设置暂不可用。请联系部署者选择受支持的音色后重试。",
+                        "The selected voice is unavailable. Ask the app administrator to select a supported voice, then retry."))
             return
         session_settings = session_settings.model_copy(update={"voice": voice})
         progress = _t("正在换发语音凭据…", "Renewing the voice credential…") if state.realtime_secret else _t("正在准备语音面试…", "Preparing the voice interview…")
@@ -930,10 +1001,22 @@ def _voice_connection_failure(interview_id: str, attempt_id: str) -> str | None:
         isinstance(failure, dict)
         and failure.get("interview_id") == interview_id
         and failure.get("attempt_id") == attempt_id
-        and failure.get("reason") in ("expired", "handshake")
+        and failure.get("reason") in ("expired", "handshake", "quota", "rate_limit", "access", "service")
     ):
         return failure["reason"]
     return None
+
+
+def _voice_failure_message(failure: str) -> str:
+    messages = {
+        "expired": _t("语音访问凭据已失效，请重新连接；若仍失败，请联系部署者检查密钥。", "The voice credential is no longer valid. Reconnect; if this persists, ask the app administrator to check the key."),
+        "quota": _t("AI 服务额度不足，请检查 API 账号余额后再试。换发凭据无法解决额度问题。", "The AI service has insufficient quota. Check the API account balance before retrying; renewing credentials will not fix this."),
+        "rate_limit": _t("当前语音请求较多，请稍后重试。", "Too many voice requests right now. Please try again shortly."),
+        "access": _t("当前账号无法使用这项语音服务，请联系部署者检查服务权限。", "This account cannot access the voice service. Ask the app administrator to check access."),
+        "service": _t("语音服务暂时不可用，请稍后重试。", "The voice service is temporarily unavailable. Please try again shortly."),
+        "handshake": _t("暂时无法连接语音服务。请检查网络后重试，也可尝试使用 Chrome。", "We could not connect to the voice service. Check your network and retry, or try Chrome."),
+    }
+    return messages.get(failure, messages["handshake"])
 
 
 def _voice_panel(profile: CandidateProfile, research: ResearchBrief | None) -> None:
@@ -969,13 +1052,14 @@ def _voice_panel(profile: CandidateProfile, research: ResearchBrief | None) -> N
         st.session_state.voice_attempt_id = uuid.uuid4().hex
     ack = _visible_voice_ack()
     attempt_id = st.session_state.voice_attempt_id
-    failure = None if ack else _voice_connection_failure(session_id, attempt_id)
+    failure = _voice_connection_failure(session_id, attempt_id)
     if failure:
-        st.warning(_t("语音凭据已过期。", "The voice credential expired.") if failure == "expired" else
-                   _t("语音握手失败。可用相同资料原地重试。", "The voice handshake failed. You can retry with the same details."))
-        _voice_data_notice(research)
-        if st.button(_t("换发语音凭据", "Renew voice credential"), type="primary"):
-            _issue_voice_credential(profile, research)
+        st.warning(_voice_failure_message(failure))
+        if not ack:
+            _voice_data_notice(research)
+            label = _t("问题解决后重新连接", "Reconnect after resolving the issue") if failure in {"quota", "access"} else _t("重新连接语音服务", "Reconnect to voice service")
+            if st.button(label, type="primary"):
+                _issue_voice_credential(profile, research)
     saved_record = next((record for record in st.session_state.session_records if record.get("id") == session_id), {})
     result = (state.get(f"realtime_interview_{session_id}") or {}).get("result") or {}
     realtime_voice_component(
@@ -1001,7 +1085,7 @@ def _voice_panel(profile: CandidateProfile, research: ResearchBrief | None) -> N
             elif ack["status"] == "memory_saved":
                 _record_save_retry(saved_record, location="room")
             st.button(_t("查看记录", "View records"), key="room_open_records", on_click=_open_records_page)
-        if st.button(_t("使用相同资料再面试", "Interview again with the same details")):
+        if st.button(_t("使用相同资料再面试", "Interview again with the same details"), type="primary", width=224 if st.session_state.ui_language == "zh" else 320):
             _reset_voice_attempt(uuid.uuid4().hex)
             st.rerun()
     else:
@@ -1123,20 +1207,35 @@ def _record_save_retry(record: dict, *, location: str) -> None:
               key=f"retry-record-save-{location}-{record['id']}", on_click=_request_record_save, args=(record["id"],))
 
 
-def _download_transcript(record: dict, record_id: str) -> None:
-    transcript = "\n\n".join(
-        f"{'Candidate' if turn.get('speaker') == 'candidate' else 'AI Interviewer'}"
-        f"{' (partial transcript)' if turn.get('final') is False else ''}: {turn.get('text', '')}"
-        for turn in record.get("turns", [])
-    )
+def _transcript_text(record: dict) -> str:
+    english = record.get("language") == "en"
+    speakers = {
+        "candidate": "Candidate" if english else "你",
+        "interviewer": "AI Interviewer" if english else "AI 面试官",
+        "feedback": "Written coaching" if english else "文字改进建议",
+    }
+    rows = []
+    for turn in record.get("turns", []):
+        label = speakers.get(turn.get("speaker"), "Transcript" if english else "转写")
+        if turn.get("final") is False:
+            label += " (partial transcript)" if english else "（转写未完成）"
+        stamp = format_time(turn.get("timestamp"))
+        if stamp:
+            label += f" [{stamp} UTC+08:00]"
+        rows.append(f"{label}: {turn.get('text', '')}")
+    transcript = "\n\n".join(rows)
     metadata = _duration_note(record, language=record.get("language", "zh"))
     if record.get("incomplete"):
         warning = "Partial transcript" if record.get("language") == "en" else "部分转写"
         metadata = " · ".join(part for part in (metadata, warning) if part)
     if metadata:
         transcript = f"{metadata}\n\n{transcript}"
-    st.download_button(_t("下载文字记录", "Download transcript"), transcript, file_name="interview-transcript.md",
-                       mime="text/markdown", key=f"download-{record_id}")
+    return transcript
+
+
+def _download_transcript(record: dict, record_id: str) -> None:
+    st.download_button(_t("下载文字记录（TXT）", "Download transcript (TXT)"), _transcript_text(record), file_name="interview-transcript.txt",
+                       mime="text/plain; charset=utf-8", key=f"download-{record_id}")
 
 
 def _report_page(record: dict, key: tuple[str, str], review) -> None:
@@ -1168,8 +1267,8 @@ def _report_page(record: dict, key: tuple[str, str], review) -> None:
         markdown += "\n" + ("The transcript is incomplete. The report uses available completed turns.\n" if record_language == "en" else "本场转写不完整，报告仅依据已收到的完整发言。\n")
     with st.container(horizontal=True, gap="small"):
         st.download_button(
-            _t("下载评分复盘", "Download feedback"), markdown,
-            file_name="interview-review.md", mime="text/markdown", key=f"review-download-{key[0]}", type="primary",
+            _t("下载评分复盘（TXT）", "Download feedback (TXT)"), markdown,
+            file_name="interview-review.txt", mime="text/plain; charset=utf-8", key=f"review-download-{key[0]}", type="primary",
         )
         _download_transcript(record, key[0])
     show_report(review, turns, total, _t, english=st.session_state.ui_language == "en",
@@ -1300,15 +1399,30 @@ def _open_service_settings() -> None:
 
 
 def _provider_error(exc: Exception, zh: str, en: str) -> str:
-    if desktop_services.current() is None:
-        return _t(zh, en)
     status = getattr(exc, "status_code", None)
-    if status in (401, 403):
-        return _t("OpenAI 拒绝了请求。请在服务设置中检查或替换密钥，并确认项目具备访问权限。",
-                  "OpenAI rejected this request. Check or replace your key in Service settings and verify project access.")
+    # Do not log exception text: providers may include submitted resume text.
+    logger.warning("AI service failed (%s, status=%s)", type(exc).__name__, status)
+    if status == 401:
+        return _t("AI 服务暂时无法验证访问权限。请检查服务密钥配置，或联系部署者处理后重试。",
+                  "The AI service could not verify access. Check the service key or contact the app administrator, then retry.")
+    if status == 403:
+        return _t("当前账号暂时无法使用这项 AI 服务。请联系部署者确认服务权限后重试。",
+                  "This account cannot access the requested AI service. Ask the app administrator to check access, then retry.")
     if status == 429:
-        return _t("OpenAI 请求达到用量或速率限制。请检查账号额度后重试。",
-                  "OpenAI reported a quota or rate limit. Check your account limits and try again.")
+        if getattr(exc, "code", None) in {"insufficient_quota", "credit_balance_exhausted", "billing_hard_limit_reached"}:
+            return _t("AI 服务的可用额度不足。请检查 API 账号额度，或联系部署者处理后重试。",
+                      "The AI service has insufficient quota. Check the API account balance or contact the app administrator before retrying.")
+        return _t("当前请求较多，请稍后重试。如果持续出现，请检查 API 账号用量限制。",
+                  "There are too many requests right now. Try again shortly. If this continues, check the API account limits.")
+    if isinstance(exc, TimeoutError) or type(exc).__name__ in {"APITimeoutError", "ReadTimeout", "ConnectTimeout"} or status in {408, 504}:
+        return _t("AI 服务响应超时，请稍后重试。你可以保留当前资料，继续其他操作。",
+                  "The AI service took too long to respond. Try again shortly; you can keep your current details and continue with other tasks.")
+    if isinstance(exc, ConnectionError) or type(exc).__name__ in {"APIConnectionError", "ConnectError"}:
+        return _t("暂时无法连接 AI 服务，请检查网络后重试。",
+                  "We could not connect to the AI service. Check your connection and try again.")
+    if status is not None and status >= 500:
+        return _t("AI 服务暂时不可用，请稍后重试。",
+                  "The AI service is temporarily unavailable. Please try again shortly.")
     return _t(zh, en)
 
 

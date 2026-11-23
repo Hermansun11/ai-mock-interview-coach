@@ -22,6 +22,14 @@ RESUME = (
 )
 
 
+def resume_image_bytes(color="white"):
+    from io import BytesIO
+    from PIL import Image
+    output = BytesIO()
+    Image.new("RGB", (4, 4), color).save(output, format="PNG")
+    return output.getvalue()
+
+
 def streamlit_app():
     from streamlit.testing.v1 import AppTest
 

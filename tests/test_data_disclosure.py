@@ -14,7 +14,8 @@ from tests.test_resume_lifecycle import EDITED, button, setup_page, upload
 from tests.test_voice_review import TURNS, fake_review
 
 
-IMAGE = b"fixture private image bytes"
+from tests.support import resume_image_bytes
+IMAGE = resume_image_bytes()
 FILENAME = "private-fixture.png"
 OCR_TEXT = "Private OCR resume text should not be used after removal. " * 3
 COMPANY = "Sample Company"
@@ -101,7 +102,7 @@ def test_preparation_notices_match_ocr_search_and_voice_requests(monkeypatch, la
     assert "Fixture interview research summary" in context["public_research"]
     assert sent["voice"]["session"]["audio"]["input"]["transcription"]["languages"] == [language]
     later = json.dumps({key: sent[key] for key in ("search", "summary", "voice")})
-    for removed in (FILENAME, IMAGE.decode(), base64.b64encode(IMAGE).decode(), OCR_TEXT.strip()):
+    for removed in (FILENAME, base64.b64encode(IMAGE).decode(), OCR_TEXT.strip()):
         assert removed not in later
     assert EDITED.strip() not in json.dumps([sent["search"], sent["summary"]])
 

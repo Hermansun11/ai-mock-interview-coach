@@ -1,6 +1,7 @@
 """Render interview evidence and feedback separately from review generation."""
 
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import streamlit as st
 
@@ -16,14 +17,18 @@ def format_time(value, *, date=False):
         timestamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except ValueError:
         return ""
+    aware = timestamp.utcoffset() is not None
+    if aware:
+        timestamp = timestamp.astimezone(ZoneInfo("Asia/Hong_Kong"))
     pattern = "%Y-%m-%d %H:%M" if date else "%H:%M"
-    return timestamp.strftime(pattern) + (" UTC" if date and timestamp.utcoffset() is not None and not timestamp.utcoffset() else "")
+    return timestamp.strftime(pattern) + (" UTC+08:00" if date and aware else "")
 
 
 def transcript_view(turns, t):
     if not turns:
         st.info(t("这一场没有可查看的转写。", "There is no transcript for this session."))
         return
+    st.caption(t("右侧为发言时刻（香港时间 UTC+8），不是面试已用时。", "Times on the right show when each turn was recorded (Hong Kong time, UTC+8), not elapsed interview time."))
     speakers = {
         "candidate": t("你", "You"),
         "interviewer": t("AI 面试官", "AI interviewer"),

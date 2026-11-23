@@ -67,7 +67,8 @@ def test_docx_resume_extracts_paragraphs_and_tables():
 
 
 def test_upload_dispatches_images_to_vision_and_rejects_unknown_formats():
-    image = parse_resume_upload(b"image bytes", "resume.PNG")
+    from tests.support import resume_image_bytes
+    image = parse_resume_upload(resume_image_bytes(), "resume.PNG")
     unknown = parse_resume_upload(b"content", "resume.doc")
 
     assert image.needs_vision is True

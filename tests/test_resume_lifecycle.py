@@ -77,20 +77,22 @@ def test_keep_as_plain_text_detaches_file_and_preserves_edits(monkeypatch):
 
 @pytest.mark.parametrize("change", ["remove", "same-file", "replacement", "edit"])
 def test_ocr_completion_does_not_overwrite_new_attachment_or_draft(monkeypatch, change):
+    from tests.support import resume_image_bytes
+    old_image, new_image = resume_image_bytes(), resume_image_bytes("blue")
     page = setup_page(monkeypatch)
-    upload(page, "old.png", b"old-image", "image/png")
+    upload(page, "old.png", old_image, "image/png")
 
     def delayed_ocr(settings, *, data, filename):
-        assert (data, filename) == (b"old-image", "old.png")
+        assert (data, filename) == (old_image, "old.png")
         if change == "edit":
             app.st.session_state.resume_draft = EDITED
             app.st.session_state.resume_text = EDITED
         else:
             app._detach_resume()
             if change == "same-file":
-                app._load_resume_upload(b"old-image", "old.png", "fresh-upload")
+                app._load_resume_upload(old_image, "old.png", "fresh-upload")
             if change == "replacement":
-                app._load_resume_upload(b"new-image", "new.png", "fresh-upload")
+                app._load_resume_upload(new_image, "new.png", "fresh-upload")
         return "STALE OCR RESULT"
 
     monkeypatch.setattr(app, "parse_resume_image", delayed_ocr)
