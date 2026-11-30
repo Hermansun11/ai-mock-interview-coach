@@ -7,7 +7,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parents[1]
 FILES = (
     "app.py", "voice_component.py", "workspace_component.py", "service_settings.py", "product_ui.py", "review_view.py", "README.md",
-    "requirements.txt", "requirements-desktop.txt", "runtime.txt", "PLAN.md", "pytest.ini", "Start-MockMate.cmd",
+    "requirements.txt", "requirements-desktop.txt", "runtime.txt", "LICENSE", "pytest.ini", "Start-MockMate.cmd",
     ".env.example", ".streamlit/config.toml", ".streamlit/secrets.toml.example", ".gitignore",
     "tests/voice_manual_turn.test.cjs",
     "samples/data_analyst_jd.txt", "samples/data_analyst_resume.pdf", "samples/data_analyst_resume.txt",
