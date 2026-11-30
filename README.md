@@ -1,6 +1,12 @@
 # AI Mock Interview Coach
 
-MockMate is a Streamlit app for spoken interview practice in Chinese or English.
+MockMate is a bilingual AI interview practice app that helps candidates prepare with their resume and target role, practice in a live voice interview, and review feedback grounded in their answers.
+
+**Primary developer:** [@Hermansun11](https://github.com/Hermansun11), with contributions from project collaborators.
+
+**Built with:** Python, Streamlit, OpenAI Realtime, and optional Firecrawl search.
+
+## How it works
 
 1. **Prepare.** Upload a PDF, DOCX, PNG or JPG. Review the editable resume, enter a company and role, and optionally add a job description. PDF and Word extraction run locally. Image extraction sends the image to OpenAI.
 2. **Research.** Optionally search public references with Firecrawl, then ask OpenAI to summarize them. Summary retries reuse the search results. You can also skip research.
@@ -17,14 +23,29 @@ Service settings can store provider keys in the operating system credential stor
 
 ## Development setup
 
-Use Python 3.12 and run these commands from the project directory.
+Use Python 3.12. Clone the repository and create a virtual environment:
 
 ```bash
+git clone https://github.com/Hermansun11/ai-mock-interview-coach.git
+cd ai-mock-interview-coach
 python -m venv .venv
-# macOS/Linux
+```
+
+Activate it for your platform:
+
+```bash
+# macOS / Linux
 source .venv/bin/activate
+```
+
+```powershell
 # Windows PowerShell
-# .venv\Scripts\Activate.ps1
+.\.venv\Scripts\Activate.ps1
+```
+
+Then install dependencies and launch the app:
+
+```bash
 pip install -r requirements.txt
 python -m scripts.run_app
 ```
