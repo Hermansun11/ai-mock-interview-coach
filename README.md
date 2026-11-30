@@ -9,21 +9,11 @@ MockMate is a Streamlit app for spoken interview practice in Chinese or English.
 
 The unified interface covers preparation, the voice interview, simulation records, AI reports, and local service settings. See the [design system](docs/ui-design-system.md) and [UI implementation notes](docs/ui-implementation.md).
 
-## Run MockMate
+## Getting started
 
-### macOS
+Run from source using the development setup below. Voice interviews and AI features require your own OpenAI API key; Firecrawl is optional for research. Some features send resume content, interview audio, or transcripts to external services. Review the data and access section before use.
 
-Open the Apple silicon DMG, drag `MockMate.app` into Applications, and open it. The interview runs in the MockMate window. Quit MockMate to stop its local service. If a previous launcher is already running, quit it before opening the app.
-
-### Windows
-
-1. Use a 64-bit Python 3.12 or 3.13 already installed on your Windows PC. If needed, get the [official Python 3.13 Windows installer](https://www.python.org/downloads/release/python-31317/) and keep the `py` launcher enabled or select **Add python.exe to PATH**.
-2. In File Explorer, right-click `project2.zip` and select **Extract All**. Open the extracted folder and double-click `Start-MockMate.cmd` alongside `requirements.txt`. The first run needs internet access to install Python dependencies.
-3. MockMate opens in your default browser at `http://127.0.0.1:8501`. Keep the launcher window open while using MockMate. If the browser does not open automatically, enter that address. Close the launcher window to stop the local service.
-
-If the launcher opens the Python download page, it found no compatible runtime through `py` or on PATH. After installing Python, double-click `Start-MockMate.cmd` again.
-
-On either platform, open **Service settings** and save your OpenAI key. Firecrawl is optional. Your operating system stores the keys for the current user and lets MockMate replace or remove them. Saving makes no provider requests. Drafts and transcripts are tied to the browser profile and address that saved them, so records from the experimental Windows WebView2 profile do not automatically appear in the standard browser.
+Service settings can store provider keys in the operating system credential store for the current user.
 
 ## Development setup
 
@@ -57,7 +47,7 @@ If a reply has not started after 15 seconds, use **Retry this reply** in the sam
 
 Install `requirements-desktop.txt` and run `python -m scripts.build_desktop` on macOS. Run `python -m tests.desktop_package_smoke MockMate.app --launcher` and `python -m tests.macos_window_smoke` for native offline checks. `tests/desktop_settings_browser.py` checks the service settings UI using fake providers.
 
-## Test and package
+## Test and package locally
 
 ```bash
 python -m pytest
@@ -65,6 +55,4 @@ node --test tests/voice_manual_turn.test.cjs
 python scripts/build_project2_zip.py
 ```
 
-Run the Node command again from the extracted `project2.zip` directory. It uses a simulated voice service and requires no key. The package includes two representative resumes, failure samples, and the [demo script](docs/demo-slides.md).
-
-Add team member names and actual contributions before submitting.
+The Node tests use a simulated voice service and require no key. The optional packaging script creates `project2.zip` locally; it is not a published release. The repository includes sample resumes and a [demo script](docs/demo-slides.md).
