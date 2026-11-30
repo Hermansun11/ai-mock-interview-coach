@@ -56,3 +56,7 @@ python scripts/build_project2_zip.py
 ```
 
 The Node tests use a simulated voice service and require no key. The optional packaging script creates `project2.zip` locally; it is not a published release. The repository includes sample resumes and a [demo script](docs/demo-slides.md).
+
+## License
+
+Released under the [MIT License](LICENSE).
