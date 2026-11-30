@@ -67,8 +67,9 @@ def test_extracted_package_runs_the_offline_node_voice_suite(tmp_path):
     extracted = tmp_path / "extracted"
     with ZipFile(packet) as archive:
         names = set(archive.namelist())
-        assert {"Start-MockMate.cmd", "scripts/windows_web_app.py", "scripts/build_desktop.py",
+        assert {"LICENSE", "Start-MockMate.cmd", "scripts/windows_web_app.py", "scripts/build_desktop.py",
                 "tests/voice_manual_turn.test.cjs"} <= names
+        assert "PLAN.md" not in names
         assert not {"scripts/build_windows_client.py", "scripts/windows_host.py", "scripts/mockmate-installer.iss"} & names
         assert not any(name.startswith("desktop/windows/") for name in names)
         archive.extractall(extracted)
