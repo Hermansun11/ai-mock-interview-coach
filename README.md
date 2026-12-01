@@ -8,12 +8,33 @@ MockMate is a bilingual AI interview practice app that helps candidates prepare 
 
 ## How it works
 
-1. **Prepare.** Upload a PDF, DOCX, PNG or JPG. Review the editable resume, enter a company and role, and optionally add a job description. PDF and Word extraction run locally. Image extraction sends the image to OpenAI.
+1. **Prepare.** Upload a PDF, DOCX, PNG or JPG. Review the editable resume, enter a company and role, and optionally add a job description. PDF and Word extraction run in the Streamlit process. Image extraction sends the image to OpenAI.
 2. **Research.** Optionally search public references with Firecrawl, then ask OpenAI to summarize them. Summary retries reuse the search results. You can also skip research.
 3. **Interview.** Choose Simulation or Training, then initialize voice and start. For a simulation, choose 10, 20, 30 or 40 minutes, including time for your questions. The countdown starts when the interviewer opens the live session. The app saves after closing and draining the final transcript. You can also end early. Training gives written feedback during practice.
 4. **Review.** Open Records to download the transcript or select **Generate review**. Long transcripts are processed in sections. Reports give the actual dialogue and answer coverage with evidence from the candidate's words. See [scoring](docs/scoring.md).
 
 The unified interface covers preparation, the voice interview, simulation records, AI reports, and local service settings. See the [design system](docs/ui-design-system.md) and [UI implementation notes](docs/ui-implementation.md).
+
+## Architecture
+
+```mermaid
+flowchart LR
+    User["Candidate"] --> Browser["Browser<br/>UI and voice component"]
+    Browser <-->|Inputs and UI updates| App["Python + Streamlit<br/>workflow and validation"]
+    App <-->|Create temporary credential| Realtime["OpenAI Realtime"]
+    App -->|Short-lived credential| Browser
+    Browser <-->|WebSocket audio and events| Realtime
+    App <-->|Image OCR, summaries, review| Models["OpenAI models"]
+    App <-->|Optional queries and public snippets| Search["Firecrawl Search"]
+    Browser <-->|Drafts, simulation records, reviews| Storage["Browser site data<br/>localStorage"]
+```
+
+## Design decisions and trade-offs
+
+- **Direct voice with short-lived credentials.** The Python app obtains a temporary credential, and the browser connects directly to OpenAI Realtime over WebSocket. This keeps the long-lived API key on the server and avoids a custom audio proxy, but the voice experience depends on browser and network support and needs careful turn and retry handling. See [voice component](voice_component.py).
+- **Evidence-aware feedback.** Review checks that supporting quotes occur in the corresponding answer; dimensions without usable evidence are left unscored. Long transcripts are reviewed in sections with coverage and failures reported. This makes feedback easier to trace, but transcription and model judgments can still be wrong, and multiple review calls can increase latency and cost. See [review logic](coach/voice_review.py).
+- **Browser-local workspace.** Drafts, simulation transcripts and reviews can be reopened without an account or a central application database. They are tied to the same browser profile and site address, do not sync across devices, and can be cleared; model features still send relevant content to external services. See [workspace component](workspace_component.py).
+- **Optional, bounded research.** Search is limited to public-result metadata from an allowlist of domains, and summarization can reuse search results. This avoids automatically scraping full pages, but snippets can be incomplete or outdated; users can skip research. See [search service](coach/firecrawl_service.py).
 
 ## Getting started
 
