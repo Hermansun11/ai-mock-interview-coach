@@ -8,6 +8,12 @@ ROOT = Path(__file__).resolve().parents[1]
 FILES = (
     "app.py", "voice_component.py", "workspace_component.py", "service_settings.py", "product_ui.py", "review_view.py", "README.md",
     "requirements.txt", "requirements-desktop.txt", "runtime.txt", "LICENSE", "pytest.ini", "Start-MockMate.cmd",
+    "requirements-dev.txt", "evals/review_cases.json", "evals/results.json", "evals/README.md",
+    "docs/index.html", "docs/.nojekyll", "docs/demo/index.html", "docs/demo/style.css",
+    "docs/demo/demo.js", "docs/demo/sample.js",
+    "docs/media/preparation.png", "docs/media/room.png", "docs/media/report.png",
+    "docs/media/records.png",
+    "docs/media/evidence.png", "docs/media/walkthrough.mp4",
     ".env.example", ".streamlit/config.toml", ".streamlit/secrets.toml.example", ".gitignore",
     "tests/voice_manual_turn.test.cjs",
     "samples/data_analyst_jd.txt", "samples/data_analyst_resume.pdf", "samples/data_analyst_resume.txt",

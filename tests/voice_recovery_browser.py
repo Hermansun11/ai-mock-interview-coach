@@ -95,6 +95,8 @@ def render_fixture():
         return None
     app.realtime_voice_component = component
     try:
+        if showcase:
+            st.info("Offline product walkthrough · synthetic resume, simulated voice events and preset feedback. No microphone or model service is used.")
         app.main()
         if showcase:
             return
@@ -510,9 +512,9 @@ def check_timed_simulation(browser, url):
         expect(page.get_by_text("目标 10 分钟", exact=False)).to_be_visible()
         with page.expect_download() as download:
             page.get_by_role("button", name="下载文字记录").click()
-        assert last_line in download.value.path().read_text()
-        assert "谢谢你参加本次模拟面试。" in download.value.path().read_text()
-        assert "目标 10 分钟 · 实际 " in download.value.path().read_text()
+        assert last_line in download.value.path().read_text(encoding="utf-8")
+        assert "谢谢你参加本次模拟面试。" in download.value.path().read_text(encoding="utf-8")
+        assert "目标 10 分钟 · 实际 " in download.value.path().read_text(encoding="utf-8")
         page.close()
     print("PASS timed simulations: in-flight cutover, manual early finish, automatic Q&A and late final transcript", flush=True)
 
@@ -540,7 +542,7 @@ def check_long_report(browser, url):
     expect(report.get_by_text(turns, exact=True)).to_be_visible()
     with page.expect_download() as download:
         page.get_by_role("button", name="下载评分复盘").click()
-    markdown = download.value.path().read_text()
+    markdown = download.value.path().read_text(encoding="utf-8")
     assert all(value in markdown for value in (answers, turns, fact, "A15", "目标 40 分钟 · 实际 40:10"))
     print("PASS long report: late evidence in synthesis, scored A15 and matching 14/14 answers and 160/160 turns in UI and export", flush=True)
     page.close()
@@ -645,7 +647,7 @@ def check_browser(base_url, screenshots=None):
                 expect(page.get_by_text('Saved count: 1',exact=True)).to_be_visible()
                 with page.expect_download() as download:
                     page.get_by_role('button',name='下载本地转写').click()
-                assert 'Test answer' in download.value.path().read_text()
+                assert 'Test answer' in download.value.path().read_text(encoding="utf-8")
                 expect(page.get_by_text('Delivery: 1',exact=True)).to_be_visible()
                 page.get_by_role('button',name='重投转写').click()
                 expect(page.get_by_text('Delivery: 2',exact=True)).to_be_visible()
@@ -783,6 +785,7 @@ def main():
     base_url = f"http://127.0.0.1:{port}"
     env = {name: value for name, value in os.environ.items() if not name.startswith(("OPENAI_", "FIRECRAWL_"))}
     env["PYTHONPATH"] = str(REPO)
+    env["PYTHONUTF8"] = "1"
     env["OPENAI_REALTIME_VOICE"] = "echo"
     env["OPENAI_API_KEY"] = "offline-openai"
     env["FIRECRAWL_API_KEY"] = "offline-firecrawl"
@@ -813,11 +816,16 @@ def main():
                     raise RuntimeError("Streamlit fixture failed to start")
                 check_browser(base_url, args.screenshots)
             except Exception:
-                print(log.read_text(), file=sys.stderr)
+                print(log.read_text(encoding="utf-8", errors="replace"), file=sys.stderr)
                 raise
             finally:
                 if server.poll() is None:
-                    server.terminate()
+                    if os.name == "nt":
+                        # Stop the child interpreter owned by the Windows venv launcher.
+                        subprocess.run(["taskkill", "/PID", str(server.pid), "/T", "/F"],
+                                       capture_output=True, check=False)
+                    else:
+                        server.terminate()
                     try:
                         server.wait(timeout=5)
                     except subprocess.TimeoutExpired:

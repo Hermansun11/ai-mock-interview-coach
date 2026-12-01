@@ -35,3 +35,7 @@ uploads/
 # Course submission output
 project2.zip
 project2.zip.tmp
+
+# Raw browser recordings; the edited walkthrough is published separately.
+docs/media/recording/
+artifacts/

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Explore MockMate, a bilingual voice interview practice app. A read-only walkthrough with synthetic materials, actual application screenshots and evidence-linked feedback.">
+  <meta name="color-scheme" content="light">
+  <title>MockMate · Product walkthrough</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="sample.js" defer></script>
+  <script src="demo.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <a class="brand" href="#"><span class="brand-mark" aria-hidden="true">▥</span>MockMate</a>
+    <nav aria-label="Main"><a href="#walkthrough">Explore</a><a href="#evidence">Feedback</a><a href="https://github.com/Hermansun11/ai-mock-interview-coach">Source ↗</a></nav>
+  </header>
+  <main id="main">
+    <section class="hero">
+      <p class="eyebrow">BILINGUAL INTERVIEW PRACTICE</p>
+      <h1>Practice your story.<br><span>See what supports it.</span></h1>
+      <p class="lead">Prepare with your resume and target role, practice a spoken interview, then turn your own words into a focused improvement plan.</p>
+      <div class="actions"><a class="button primary" href="#walkthrough">Explore the walkthrough ↓</a><a class="button" href="#recording">Watch the recording</a></div>
+      <p class="disclosure">Read-only demo · fictional candidate · preset feedback · no API key, microphone or account required.</p>
+    </section>
+    <section id="walkthrough" aria-labelledby="walkthrough-title">
+      <div class="section-head"><div><p class="eyebrow">THE PRODUCT IN THREE STEPS</p><h2 id="walkthrough-title">From preparation to reflection</h2></div><p>Actual Streamlit screens, captured with simulated services.</p></div>
+      <div class="tabs" role="tablist" aria-label="Product steps">
+        <button id="tab-prepare" role="tab" aria-selected="true" aria-controls="panel-prepare" tabindex="0">01 <span>Prepare</span></button>
+        <button id="tab-interview" role="tab" aria-selected="false" aria-controls="panel-interview" tabindex="-1">02 <span>Interview</span></button>
+        <button id="tab-review" role="tab" aria-selected="false" aria-controls="panel-review" tabindex="-1">03 <span>Review</span></button>
+      </div>
+      <article id="panel-prepare" class="screen" role="tabpanel" aria-labelledby="tab-prepare">
+        <div class="screen-copy"><h3>Confirm the context first.</h3><p>Review the extracted resume, add a target role and optionally supply a job description. Public interview research can be skipped.</p></div>
+        <a href="../media/preparation.png" aria-label="Open full preparation screenshot"><img src="../media/preparation.png" alt="Actual MockMate preparation screen showing a synthetic resume and a Data analyst role at fictional Clearwater Labs." width="1440" height="1000"></a>
+      </article>
+      <article id="panel-interview" class="screen" role="tabpanel" aria-labelledby="tab-interview" hidden>
+        <div class="screen-copy"><h3>Keep the conversation in view.</h3><p>The voice room displays turn-taking, microphone state and the transcript. This capture uses simulated audio events; it is not a live interview.</p></div>
+        <a href="../media/room.png" aria-label="Open full interview screenshot"><img src="../media/room.png" alt="Actual MockMate voice room with a simulated interviewer question, microphone paused during playback, and live transcript panel." width="1440" height="1000" loading="lazy"></a>
+      </article>
+      <article id="panel-review" class="screen" role="tabpanel" aria-labelledby="tab-review" hidden>
+        <div class="screen-copy"><h3>Follow the feedback back to the answer.</h3><p>Reviews show coverage, four dimensions and supporting quotes. Scores in this walkthrough are authored examples, not measured model output.</p></div>
+        <a href="../media/report.png" aria-label="Open full review screenshot"><img src="../media/report.png" alt="Actual MockMate report screen with preset practice scores, full-session summary and answer coverage." width="1440" height="1000" loading="lazy"></a>
+      </article>
+    </section>
+    <section id="evidence" aria-labelledby="evidence-title">
+      <div class="section-head"><div><p class="eyebrow">EXPLORE A SAMPLE ANSWER</p><h2 id="evidence-title">A score should have a source.</h2></div><p>Select a dimension to see the exact words behind its preset assessment.</p></div>
+      <div class="evidence-grid">
+        <article class="answer-card"><span class="pill">SYNTHETIC EXAMPLE · A1</span><h3 id="question"></h3><p class="label">Candidate's words</p><blockquote id="answer"></blockquote><p class="note">Highlighted text is an exact substring of this answer. A matching quote alone does not prove an assessment is correct.</p></article>
+        <article class="feedback-card"><div id="dimensions" class="dimension-buttons" aria-label="Choose feedback dimension"></div><div id="assessment" aria-live="polite"><p class="label">Preset assessment <span id="score"></span></p><h3 id="dimension-title"></h3><p id="explanation"></p><div class="next-step"><p class="label">Try next</p><p id="suggestion"></p></div></div><a class="text-link" href="../media/sample-feedback.md" download>Download the full sample report ↓</a></article>
+      </div>
+    </section>
+    <section id="recording" class="recording" aria-labelledby="recording-title">
+      <div><p class="eyebrow">SEE THE FLOW</p><h2 id="recording-title">A short product walkthrough.</h2><p>A silent recording of the real application: prepare materials, enter the voice room, save a transcript and inspect the report. All service responses are simulated.</p><a class="text-link" href="../media/walkthrough.mp4" download>Download the video ↓</a></div>
+      <video controls preload="metadata" poster="../media/room.png" aria-label="Silent MockMate walkthrough using synthetic service responses"><source src="../media/walkthrough.mp4" type="video/mp4"><p><a href="../media/walkthrough.mp4">Download the silent walkthrough.</a></p></video>
+    </section>
+    <section class="closing"><h2>Go deeper into the engineering.</h2><p>Read the architecture, development ownership, design choices and reproducible offline checks.</p><div class="actions"><a class="button primary" href="https://github.com/Hermansun11/ai-mock-interview-coach#architecture">Architecture ↗</a><a class="button" href="https://github.com/Hermansun11/ai-mock-interview-coach/blob/main/evals/README.md">Evaluation ↗</a></div></section>
+  </main>
+  <footer><span>MockMate · Built primarily by <a href="https://github.com/Hermansun11">Hermansun11</a>, with collaborator contributions.</span><a href="https://github.com/Hermansun11/ai-mock-interview-coach/blob/main/docs/ownership.md">Development ownership ↗</a></footer>
+</body>
+</html>

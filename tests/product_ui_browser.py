@@ -60,20 +60,23 @@ def showcase_review(data, dimensions):
     }
 
 
-def check_product_views(browser, base_url, fake_realtime, screenshots):
+def check_product_views(browser, base_url, fake_realtime, screenshots, *, variants=None,
+                        capture_hook=None, video_dir=None):
     from pathlib import Path
     import re
 
     from playwright.sync_api import expect
 
     root = Path(__file__).resolve().parents[1]
-    for language, name, size in (("zh", "desktop", (1440, 900)), ("en", "mobile", (390, 844))):
+    variants = variants or (("zh", "desktop", (1440, 900)), ("en", "mobile", (390, 844)))
+    for language, name, size in variants:
         en = language == "en"
         def t(zh, english):
             return english if en else zh
 
         content = FIXTURES[language]
-        context = browser.new_context(viewport={"width": size[0], "height": size[1]}, is_mobile=en, has_touch=en, reduced_motion="reduce")
+        video = {"record_video_dir": str(video_dir), "record_video_size": {"width": size[0], "height": size[1]}} if video_dir else {}
+        context = browser.new_context(viewport={"width": size[0], "height": size[1]}, is_mobile=name == "mobile", has_touch=name == "mobile", reduced_motion="reduce", **video)
         context.add_init_script(fake_realtime)
         context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(base_url + "/") else route.abort())
         page = context.new_page()
@@ -93,6 +96,8 @@ def check_product_views(browser, base_url, fake_realtime, screenshots):
                     main.evaluate("(main) => { main.scrollTop = 0; }")
                 page.screenshot(path=screenshots / f"{section}-{name}.png", animations="disabled")
                 page.set_viewport_size({"width": size[0], "height": size[1]})
+            if capture_hook is not None:
+                capture_hook(page, section, language)
 
         with context:
             page.goto(f"{base_url}/?showcase={language}")
@@ -153,7 +158,7 @@ def check_product_views(browser, base_url, fake_realtime, screenshots):
             expect(page.get_by_text(content["answer"], exact=True)).to_be_visible()
             with page.expect_download() as transcript:
                 page.get_by_role("button", name=t("下载文字记录", "Download transcript")).click()
-            assert content["answer"] in transcript.value.path().read_text()
+            assert content["answer"] in transcript.value.path().read_text(encoding="utf-8")
             capture("records")
             page.get_by_role("button", name=t("生成复盘", "Generate review")).click()
             expect(page.get_by_role("heading", name=t("AI 复盘报告", "AI interview report"))).to_be_visible()
@@ -164,7 +169,7 @@ def check_product_views(browser, base_url, fake_realtime, screenshots):
             expect(page.get_by_role("heading", name=t("参考回答", "Example answer"))).to_be_visible()
             with page.expect_download() as review:
                 page.get_by_role("button", name=t("下载评分复盘", "Download feedback")).click()
-            exported = review.value.path().read_text()
+            exported = review.value.path().read_text(encoding="utf-8")
             assert content["answer"] in exported and content["quote"] in exported
             capture("report")
             page.get_by_role("button", name=t("返回面试记录", "Back to records")).click()

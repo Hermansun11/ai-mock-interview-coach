@@ -24,6 +24,7 @@ def test_submission_allowlist_and_reproducibility(tmp_path):
         "samples/credentials.txt", "samples/secrets.txt", "samples/.env.txt",
         "samples/private_key.txt", "samples/cache/resume.txt", "samples/my_resume.pdf", "coach/run.log",
         "project2.zip", "docs/notes.md~", "uploads/customer.pdf", "tests/local-only.cjs",
+        "docs/media/recording/raw.webm", "docs/media/private-screenshot.png", "artifacts/browser/private.png",
     ]
     for name in included + excluded:
         target = tmp_path / name
@@ -70,6 +71,8 @@ def test_extracted_package_runs_the_offline_node_voice_suite(tmp_path):
         assert {"LICENSE", "Start-MockMate.cmd", "scripts/windows_web_app.py", "scripts/build_desktop.py",
                 "tests/voice_manual_turn.test.cjs"} <= names
         assert "PLAN.md" not in names
+        assert {"docs/demo/index.html", "docs/demo/sample.js", "docs/media/walkthrough.mp4",
+                "evals/review_cases.json", "evals/results.json"} <= names
         assert not {"scripts/build_windows_client.py", "scripts/windows_host.py", "scripts/mockmate-installer.iss"} & names
         assert not any(name.startswith("desktop/windows/") for name in names)
         archive.extractall(extracted)

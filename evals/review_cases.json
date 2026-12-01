@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "scope": "Synthetic, hand-labeled offline checks of transcript selection, evidence validation, score aggregation and batching. No model-quality or hiring-validity measurement.",
+  "cases": [
+    {"id":"select-en-answer","kind":"selection","turns":[{"speaker":"candidate","text":"I compared the SQL output against four weeks of reports."}],"expected_ids":["A1"]},
+    {"id":"select-zh-answer","kind":"selection","turns":[{"speaker":"candidate","text":"我先核对四周报表，再和产品同事确认指标口径。"}],"expected_ids":["A1"]},
+    {"id":"exclude-courtesy","kind":"selection","turns":[{"speaker":"candidate","text":"No further questions, thank you."}],"expected_ids":[]},
+    {"id":"exclude-readiness","kind":"selection","turns":[{"speaker":"interviewer","text":"Are you ready?"},{"speaker":"candidate","text":"Yes, thank you."}],"expected_ids":[]},
+    {"id":"exclude-explicit-qa","kind":"selection","turns":[{"speaker":"candidate","text":"I would like to understand the on-call schedule.","phase":"candidate_questions"}],"expected_ids":[]},
+    {"id":"exclude-unfinished","kind":"selection","turns":[{"speaker":"candidate","text":"I checked the pipeline","final":false}],"expected_ids":[]},
+    {"id":"keep-mixed-clarification-and-answer","kind":"selection","turns":[{"speaker":"candidate","text":"Can you clarify the time period? I validated four weeks of totals against the source tables."}],"expected_ids":["A1"]},
+    {"id":"stable-ids-after-courtesy","kind":"selection","turns":[{"speaker":"candidate","text":"谢谢。"},{"speaker":"candidate","text":"我用独立查询核对结果，并记录异常行。"}],"expected_ids":["A2"]},
+
+    {"id":"quote-exact-en","kind":"evidence","answers":{"A1":"I checked four weeks of totals before shipping."},"quote":"four weeks of totals","score":4,"expected_accept":true},
+    {"id":"quote-exact-zh","kind":"evidence","answers":{"A1":"我用 SQL 自动合并三份表，并逐项核对结果。"},"quote":"逐项核对结果","score":4,"expected_accept":true},
+    {"id":"quote-from-other-answer","kind":"evidence","answers":{"A1":"I wrote the SQL query.","A2":"I designed the dashboard."},"quote":"designed the dashboard","score":4,"expected_accept":false},
+    {"id":"quote-paraphrase","kind":"evidence","answers":{"A1":"I saved two hours each week."},"quote":"I reduced weekly work by two hours.","score":4,"expected_accept":false},
+    {"id":"quote-leading-space","kind":"evidence","answers":{"A1":"I validated the source rows."},"quote":" I validated","score":4,"expected_accept":false},
+    {"id":"quote-invented-result","kind":"evidence","answers":{"A1":"I built a report for the support team."},"quote":"Revenue increased by 30 percent.","score":5,"expected_accept":false},
+    {"id":"quote-missing-for-score","kind":"evidence","answers":{"A1":"I built a weekly report."},"quote":"","score":3,"expected_accept":false},
+    {"id":"abstain-without-quote","kind":"evidence","answers":{"A1":"I have no example to share."},"quote":"","score":null,"expected_accept":true},
+    {"id":"quote-too-short","kind":"evidence","answers":{"A1":"I verified each row."},"quote":"I","score":4,"expected_accept":false},
+    {"id":"score-out-of-range","kind":"evidence","answers":{"A1":"I verified each row."},"quote":"verified each row","score":6,"expected_accept":false},
+
+    {"id":"reject-missing-answer","kind":"coverage","mutation":"missing","expected_accept":false},
+    {"id":"reject-duplicate-answer","kind":"coverage","mutation":"duplicate","expected_accept":false},
+    {"id":"average-excludes-null","kind":"aggregation","scores":[[4,null,2,null]],"expected_dimensions":[4,null,2,null],"expected_overall":3},
+    {"id":"average-equal-weights-dimensions","kind":"aggregation","scores":[[5,null,3,1],[1,4,3,null]],"expected_dimensions":[3,4,3,1],"expected_overall":2.75},
+    {"id":"average-all-unassessable","kind":"aggregation","scores":[[null,null,null,null]],"expected_dimensions":[null,null,null,null],"expected_overall":null},
+
+    {"id":"batch-many-answers","kind":"batching","answer_count":30,"padding":0},
+    {"id":"batch-long-unicode-answer","kind":"batching","answer_count":2,"padding":1500},
+    {"id":"batch-late-answer-after-125-turns","kind":"batching","answer_count":3,"padding":0,"preface_turns":125}
+  ]
+}

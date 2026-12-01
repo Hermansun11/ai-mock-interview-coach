@@ -1,10 +1,26 @@
 # AI Mock Interview Coach
 
+[![Offline checks](https://github.com/Hermansun11/ai-mock-interview-coach/actions/workflows/ci.yml/badge.svg)](https://github.com/Hermansun11/ai-mock-interview-coach/actions/workflows/ci.yml)
+
 MockMate is a bilingual AI interview practice app that helps candidates prepare with their resume and target role, practice in a live voice interview, and review feedback grounded in their answers.
 
 **Primary developer:** [@Hermansun11](https://github.com/Hermansun11), with contributions from project collaborators.
 
 **Built with:** Python, Streamlit, OpenAI Realtime, and optional Firecrawl search.
+
+**[Explore the product demo](https://hermansun11.github.io/ai-mock-interview-coach/demo/)** · [Watch the short walkthrough](docs/media/walkthrough.mp4) · [Development ownership](docs/ownership.md) · [Evaluation](evals/README.md)
+
+| Prepare with a resume and role | Practice in the voice room | Review answers and evidence |
+| --- | --- | --- |
+| [![Preparation screen](docs/media/preparation.png)](docs/media/preparation.png) | [![Interview screen](docs/media/room.png)](docs/media/room.png) | [![Review screen](docs/media/report.png)](docs/media/report.png) |
+
+Actual application screens captured with a fictional resume, simulated voice events and preset feedback. The read-only demo needs no account, microphone or API key. Scores shown are illustrative. [Sample report](docs/media/sample-feedback.md) · [How the demo was made](docs/demo/README.md).
+
+## My contributions
+
+As primary developer, I led the core application and its move to realtime voice interviews, including resume/job context, optional public research and provider integration ([implementation](https://github.com/Hermansun11/ai-mock-interview-coach/commit/129b8b8)). I added bilingual interview coaching, evidence-checked review models and regression tests ([implementation](https://github.com/Hermansun11/ai-mock-interview-coach/commit/6b81140)), and improved long-session connection handling ([implementation](https://github.com/Hermansun11/ai-mock-interview-coach/commit/d78b4b0)).
+
+Collaborators contributed subsequent reliability, desktop, timed-interview and UI improvements. See [development ownership](docs/ownership.md) for the boundaries and history.
 
 ## How it works
 
@@ -35,6 +51,12 @@ flowchart LR
 - **Evidence-aware feedback.** Review checks that supporting quotes occur in the corresponding answer; dimensions without usable evidence are left unscored. Long transcripts are reviewed in sections with coverage and failures reported. This makes feedback easier to trace, but transcription and model judgments can still be wrong, and multiple review calls can increase latency and cost. See [review logic](coach/voice_review.py).
 - **Browser-local workspace.** Drafts, simulation transcripts and reviews can be reopened without an account or a central application database. They are tied to the same browser profile and site address, do not sync across devices, and can be cleared; model features still send relevant content to external services. See [workspace component](workspace_component.py).
 - **Optional, bounded research.** Search is limited to public-result metadata from an allowlist of domains, and summarization can reuse search results. This avoids automatically scraping full pages, but snippets can be incomplete or outdated; users can skip research. See [search service](coach/firecrawl_service.py).
+
+## Reliability and evaluation
+
+CI runs the Python and Node offline suites on Linux and Windows, plus real Streamlit browser acceptance with synthetic services on Linux. Coverage includes voice turn-taking and recovery, transcript persistence, disclosures, review validation and exports. [Engineering checks and known gaps](docs/engineering.md).
+
+The reproducible [review-contract evaluation](evals/README.md) currently passes **26 / 26 synthetic scenarios** covering answer selection, quote validation, missing evidence, aggregation and long-transcript batching. These are deterministic application checks; live feedback usefulness and speech recognition quality have not been measured by this evaluation.
 
 ## Getting started
 
@@ -95,9 +117,12 @@ Install `requirements-desktop.txt` and run `python -m scripts.build_desktop` on 
 python -m pytest
 node --test tests/voice_manual_turn.test.cjs
 python scripts/build_project2_zip.py
+python -m scripts.evaluate_review --check
 ```
 
 The Node tests use a simulated voice service and require no key. The optional packaging script creates `project2.zip` locally; it is not a published release. The repository includes sample resumes and a [demo script](docs/demo-slides.md).
+
+For browser acceptance and media capture, install `requirements-dev.txt`, run `python -m playwright install chromium`, then see [engineering checks](docs/engineering.md). To view the read-only demo locally, run `python -m http.server 8000 --bind 127.0.0.1 --directory docs` and open `http://127.0.0.1:8000/demo/`.
 
 ## License
 

@@ -1,0 +1,277 @@
+{
+  "scope": "Synthetic, hand-labeled offline checks of transcript selection, evidence validation, score aggregation and batching. No model-quality or hiring-validity measurement.",
+  "dataset_sha256": "290761a34a86e19f70dd86e50c55c134edf19fa5bf1a36321c56270a7a50691f",
+  "source_sha256": {
+    "coach/product_models.py": "36f09ab1fad9a3ea768e27de69e4dc201b60b8bea34feaed6ef8c705f93aa59b",
+    "coach/voice_review.py": "36b0a2f2b29ee1b09e1cb2bbdc712e3ac68b2ac1968a4c0fb780182c00b0fabc",
+    "scripts/evaluate_review.py": "126a94844febda68836871998fde2ca771d2d1bf9af376dccaef2253aa445dd8"
+  },
+  "cases": 26,
+  "passed": 26,
+  "categories": {
+    "aggregation": 3,
+    "batching": 3,
+    "coverage": 2,
+    "evidence": 10,
+    "selection": 8
+  },
+  "results": [
+    {
+      "id": "select-en-answer",
+      "kind": "selection",
+      "passed": true,
+      "observed": {
+        "answer_ids": [
+          "A1"
+        ],
+        "completed_turns": 1
+      }
+    },
+    {
+      "id": "select-zh-answer",
+      "kind": "selection",
+      "passed": true,
+      "observed": {
+        "answer_ids": [
+          "A1"
+        ],
+        "completed_turns": 1
+      }
+    },
+    {
+      "id": "exclude-courtesy",
+      "kind": "selection",
+      "passed": true,
+      "observed": {
+        "answer_ids": [],
+        "completed_turns": 1
+      }
+    },
+    {
+      "id": "exclude-readiness",
+      "kind": "selection",
+      "passed": true,
+      "observed": {
+        "answer_ids": [],
+        "completed_turns": 2
+      }
+    },
+    {
+      "id": "exclude-explicit-qa",
+      "kind": "selection",
+      "passed": true,
+      "observed": {
+        "answer_ids": [],
+        "completed_turns": 1
+      }
+    },
+    {
+      "id": "exclude-unfinished",
+      "kind": "selection",
+      "passed": true,
+      "observed": {
+        "answer_ids": [],
+        "completed_turns": 0
+      }
+    },
+    {
+      "id": "keep-mixed-clarification-and-answer",
+      "kind": "selection",
+      "passed": true,
+      "observed": {
+        "answer_ids": [
+          "A1"
+        ],
+        "completed_turns": 1
+      }
+    },
+    {
+      "id": "stable-ids-after-courtesy",
+      "kind": "selection",
+      "passed": true,
+      "observed": {
+        "answer_ids": [
+          "A2"
+        ],
+        "completed_turns": 2
+      }
+    },
+    {
+      "id": "quote-exact-en",
+      "kind": "evidence",
+      "passed": true,
+      "observed": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "quote-exact-zh",
+      "kind": "evidence",
+      "passed": true,
+      "observed": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "quote-from-other-answer",
+      "kind": "evidence",
+      "passed": true,
+      "observed": {
+        "accepted": false
+      }
+    },
+    {
+      "id": "quote-paraphrase",
+      "kind": "evidence",
+      "passed": true,
+      "observed": {
+        "accepted": false
+      }
+    },
+    {
+      "id": "quote-leading-space",
+      "kind": "evidence",
+      "passed": true,
+      "observed": {
+        "accepted": false
+      }
+    },
+    {
+      "id": "quote-invented-result",
+      "kind": "evidence",
+      "passed": true,
+      "observed": {
+        "accepted": false
+      }
+    },
+    {
+      "id": "quote-missing-for-score",
+      "kind": "evidence",
+      "passed": true,
+      "observed": {
+        "accepted": false
+      }
+    },
+    {
+      "id": "abstain-without-quote",
+      "kind": "evidence",
+      "passed": true,
+      "observed": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "quote-too-short",
+      "kind": "evidence",
+      "passed": true,
+      "observed": {
+        "accepted": false
+      }
+    },
+    {
+      "id": "score-out-of-range",
+      "kind": "evidence",
+      "passed": true,
+      "observed": {
+        "accepted": false
+      }
+    },
+    {
+      "id": "reject-missing-answer",
+      "kind": "coverage",
+      "passed": true,
+      "observed": {
+        "accepted": false
+      }
+    },
+    {
+      "id": "reject-duplicate-answer",
+      "kind": "coverage",
+      "passed": true,
+      "observed": {
+        "accepted": false
+      }
+    },
+    {
+      "id": "average-excludes-null",
+      "kind": "aggregation",
+      "passed": true,
+      "observed": {
+        "dimension_averages": [
+          4.0,
+          null,
+          2.0,
+          null
+        ],
+        "overall": 3.0
+      }
+    },
+    {
+      "id": "average-equal-weights-dimensions",
+      "kind": "aggregation",
+      "passed": true,
+      "observed": {
+        "dimension_averages": [
+          3.0,
+          4.0,
+          3.0,
+          1.0
+        ],
+        "overall": 2.75
+      }
+    },
+    {
+      "id": "average-all-unassessable",
+      "kind": "aggregation",
+      "passed": true,
+      "observed": {
+        "dimension_averages": [
+          null,
+          null,
+          null,
+          null
+        ],
+        "overall": null
+      }
+    },
+    {
+      "id": "batch-many-answers",
+      "kind": "batching",
+      "passed": true,
+      "observed": {
+        "batches": 4,
+        "answers": 30,
+        "completed_turns": 60,
+        "exact_reconstruction": true,
+        "complete_answer_ids": true,
+        "question_context_present": true
+      }
+    },
+    {
+      "id": "batch-long-unicode-answer",
+      "kind": "batching",
+      "passed": true,
+      "observed": {
+        "batches": 9,
+        "answers": 2,
+        "completed_turns": 4,
+        "exact_reconstruction": true,
+        "complete_answer_ids": true,
+        "question_context_present": true
+      }
+    },
+    {
+      "id": "batch-late-answer-after-125-turns",
+      "kind": "batching",
+      "passed": true,
+      "observed": {
+        "batches": 1,
+        "answers": 3,
+        "completed_turns": 131,
+        "exact_reconstruction": true,
+        "complete_answer_ids": true,
+        "question_context_present": true
+      }
+    }
+  ]
+}
